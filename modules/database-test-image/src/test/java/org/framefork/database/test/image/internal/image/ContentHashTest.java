@@ -40,6 +40,20 @@ class ContentHashTest
         assertThat(ContentHash.of(directory)).isEqualTo(first).hasSize(12).matches("[0-9a-f]{12}");
     }
 
+    /** The manifest names the tag, which holds the hash, so the manifest cannot be part of it. */
+    @Test
+    void theManifestDoesNotChangeTheHash() throws IOException
+    {
+        ImageSpec spec = spec("mysql:8.4.10", List.of("linux/amd64"), BakeMode.DATA_DIR, CREDENTIALS, List.of());
+        Path directory = temp.resolve("image");
+        WorkingDirectory.write(directory, spec, SCRIPTS);
+        String hash = ContentHash.of(directory);
+
+        new ImageManifest(Engine.MYSQL, "registry.example.com/team/shop-mysql", CREDENTIALS, List.of()).write(directory, ContentHash.tag(Instant.EPOCH, hash));
+
+        assertThat(ContentHash.of(directory)).isEqualTo(hash);
+    }
+
     @Test
     void everyInputChangesTheHash() throws IOException
     {

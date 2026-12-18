@@ -13,7 +13,7 @@ A build of one image runs these steps, and stops at the first failure:
 2. It opens a read-only session to each production database the image reads, and reads the migration histories, the schema and the rows of the data tables.
 3. It writes the working directory: a Dockerfile, the init scripts and a few helper files. Commit this directory; `validate` compares it with the configuration. The init scripts with the production schema and rows are in its `init.d/`, which the directory's own `.gitignore` keeps out of git; they reach your colleagues only inside the image.
 4. It hashes the working directory. When the registry, or with `--no-push` the local Docker, already has an image whose tag holds the same hash, it reuses that tag. Otherwise it builds and pushes the image, tagged `<yyyyMMddHHmm>-<hash>`.
-5. It writes the tag into the reference files and moves the archived migrations.
+5. It writes the manifest `database-test-image.json` into the working directory, then the tag into the reference files, and moves the archived migrations.
 
 A failure in any step before the last leaves the reference files and the migrations as they were. When the last step fails or is cancelled, the image exists and the reference files hold its tag; only the moved migrations go back, and the error says so.
 
@@ -342,6 +342,65 @@ MySQLContainer mysql = new MySQLContainer(DockerImageName.parse("registry.exampl
 - **A tmpfs data directory** works and is faster: mount it on `/var/lib/mysql` for MySQL, on `/var/lib/postgresql` for PostgreSQL 17 and 18. The image copies the baked data into an empty data directory when it starts. A tmpfs is empty after every restart, so the rows that a test wrote are gone.
 - `POSTGRES_PASSWORD` and the other password variables are ignored at run time: the baked data directory already has its users.
 - Run the container as the database's own user. Another `--user` fails.
+
+### The manifest
+
+Each build writes `database-test-image.json` into the working directory, so tests can learn what the image holds, for example which tables a cleanup between tests must leave alone. Commit it with the rest of the directory. The content hash leaves it out, because it holds the tag, and the tag holds the hash. `validate` fails when it is missing, when it does not match the configuration, or when its tag is not the one the references hold.
+
+```json
+{
+  "formatVersion": 1,
+  "engine": "mysql",
+  "image": {
+    "repository": "registry.example.com/team/shop-mysql",
+    "tag": "202612181000-3f9a0c41b2de"
+  },
+  "credentials": {
+    "user": "test",
+    "password": "test",
+    "database": "shop"
+  },
+  "databases": [
+    {
+      "name": "shop",
+      "schemaName": "shop",
+      "dataTables": [
+        "countries",
+        "currencies"
+      ],
+      "historyTables": [
+        "flyway_schema_history"
+      ]
+    }
+  ]
+}
+```
+
+- `formatVersion`: the version of this format, now 1. A reader should refuse a version it does not know; within one version, fields may be added.
+- `engine`: `mysql` or `postgres`.
+- `image`: the repository and the tag of the image.
+- `credentials`: the accounts of the image itself, from the image's `credentials { }`, so tests connect without repeating them: `user`, `password` and `database`, and for MySQL `rootPassword` when the configuration sets it (without it, root has `password`). These are the test image's own accounts, which the image bakes in. They are never the credentials of a connection. The file is committed in plain text, so do not give the image a password that is used anywhere else.
+- `databases`: one entry per database entry of the image. `name` is the entry's name, which does not depend on the connection; `schemaName` is the MySQL database or PostgreSQL schema, the same in production and in the image. `dataTables` are the data tables that are no migration history, and `historyTables` the migration histories.
+- Order: through the Gradle plugin, the databases and the tables in `dataTables` and `historyTables` are listed by name, as the plugin sorts every named block so that the generated files do not depend on the order of the build script. Through `DatabaseTestImages`, the order of the lists you pass is kept.
+
+Reading it in a test, with Jackson:
+
+```java
+JsonNode manifest = new ObjectMapper().readTree(Path.of("src/test/docker/shop/database-test-image.json").toFile());
+JsonNode credentials = manifest.get("credentials");
+String user = credentials.get("user").asText();
+String password = credentials.get("password").asText();
+String databaseName = credentials.get("database").asText();
+// connect to the started container with user, password and databaseName
+
+Set<String> keep = new HashSet<>();
+for (JsonNode database : manifest.get("databases")) {
+    String schema = database.get("schemaName").asText();
+    database.get("dataTables").forEach(table -> keep.add(schema + "." + table.asText()));
+    database.get("historyTables").forEach(table -> keep.add(schema + "." + table.asText()));
+}
+// truncate every other table between tests
+```
 
 ## Registries and pushing
 

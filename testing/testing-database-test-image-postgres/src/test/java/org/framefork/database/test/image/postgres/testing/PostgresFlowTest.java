@@ -86,6 +86,33 @@ class PostgresFlowTest
             assertThat(Files.readString(reference)).contains("image: " + first.image() + "\n");
             assertThat(first.archivedMigrations()).hasSize(1);
             assertThat(archive.resolve("V202401010000__currencies.sql")).exists();
+            assertThat(Files.readString(temp.resolve("image/database-test-image.json"))).isEqualTo("""
+                {
+                  "formatVersion": 1,
+                  "engine": "postgres",
+                  "image": {
+                    "repository": "registry.example.com/team/shop-postgres",
+                    "tag": "%s"
+                  },
+                  "credentials": {
+                    "user": "test",
+                    "password": "test",
+                    "database": "shop"
+                  },
+                  "databases": [
+                    {
+                      "name": "app",
+                      "schemaName": "app",
+                      "dataTables": [
+                        "currencies"
+                      ],
+                      "historyTables": [
+                        "flyway_schema_history"
+                      ]
+                    }
+                  ]
+                }
+                """.formatted(first.tag()));
             assertThat(DatabaseTestImages.validate(configuration, "shop", log(log))).isEmpty();
             assertThat(log).contains("info: Image: " + first.image());
             assertThat(log).anyMatch(line -> line.startsWith("output: "));

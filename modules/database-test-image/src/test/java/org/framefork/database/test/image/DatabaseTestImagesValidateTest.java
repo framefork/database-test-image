@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.framefork.database.test.image.internal.flow.ConfigurationCheck;
+import org.framefork.database.test.image.internal.flow.TestImageFlow;
 import org.framefork.database.test.image.internal.image.GeneratedScripts;
 import org.framefork.database.test.image.internal.image.WorkingDirectory;
 import org.jspecify.annotations.Nullable;
@@ -92,6 +93,14 @@ class DatabaseTestImagesValidateTest
                 + " init.d/; until then, this check fails");
     }
 
+    /** Writes the working directory and the manifest, as a build that ended with the tag does. */
+    private void writeBuild(TestImagesConfiguration configuration, GeneratedScripts scripts, String tag)
+    {
+        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
+        WorkingDirectory.write(checked.workingDirectory(), checked.spec(), scripts);
+        TestImageFlow.manifest(configuration, checked).write(checked.workingDirectory(), tag);
+    }
+
     private String noEarlierBuild()
     {
         return "The working directory " + temp.resolve("image") + " holds no build yet. Run DatabaseTestImages.build for the image shop once and commit the"
@@ -103,8 +112,7 @@ class DatabaseTestImagesValidateTest
     {
         TestImagesConfiguration configuration = configuration(image());
         Path directory = temp.resolve("image");
-        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
-        WorkingDirectory.write(directory, checked.spec(), new GeneratedScripts("CREATE TABLE shop.orders (id int);\n", null, null));
+        writeBuild(configuration, new GeneratedScripts("CREATE TABLE shop.orders (id int);\n", null, null), "old");
         assertThat(DatabaseTestImages.validate(configuration, "shop", log)).isEmpty();
         assertThat(infos).containsExactly("Test image shop: configuration and working directory are up to date (tag old)");
 
@@ -120,7 +128,7 @@ class DatabaseTestImagesValidateTest
     }
 
     @Test
-    void theConfirmationNamesEveryTagWhenTheReferencesDisagree() throws IOException
+    void referencesThatDisagreeWithTheManifestAreAProblem() throws IOException
     {
         Path otherReference = Files.writeString(temp.resolve("compose.yaml"), "image: shop:newer\n");
         TestImagesConfiguration.Image base = image();
@@ -128,19 +136,116 @@ class DatabaseTestImagesValidateTest
             base.definers(), base.credentials(), base.workingDirectory(), List.of(base.references().getFirst(),
                 new TestImagesConfiguration.RegexReference(otherReference.toFile(), "^image: shop:(\\S+)$")), base.archiveRules());
         TestImagesConfiguration configuration = configuration(image);
-        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
-        WorkingDirectory.write(temp.resolve("image"), checked.spec(), new GeneratedScripts("SELECT 1;\n", null, null));
+        writeBuild(configuration, new GeneratedScripts("SELECT 1;\n", null, null), "old");
 
-        assertThat(DatabaseTestImages.validate(configuration, "shop", log)).isEmpty();
-        assertThat(infos).containsExactly("Test image shop: configuration and working directory are up to date (the references hold different tags: old, newer)");
+        assertThat(DatabaseTestImages.validate(configuration, "shop", log)).containsExactly(temp.resolve("image/database-test-image.json")
+            + " names the tag old, but the references hold newer; run the build");
+        assertThat(infos).isEmpty();
+    }
+
+    @Test
+    void aMissingOrStaleManifestIsAProblem() throws IOException
+    {
+        Path manifest = temp.resolve("image/database-test-image.json");
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "old");
+        Files.delete(manifest);
+        assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log, "buildShopTestImage"))
+            .containsExactly(manifest + " is missing. Run buildShopTestImage and commit the manifest with the working directory; until then, this check fails");
+
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "old");
+        TestImagesConfiguration.Image base = image();
+        TestImagesConfiguration.Database database = base.databases().getFirst();
+        TestImagesConfiguration.Database withoutCurrencies = new TestImagesConfiguration.Database(database.name(), database.connection(), database.schemaName(),
+            database.include(), database.exclude(), database.kinds(), database.data().stream().filter(TestImagesConfiguration.DataTable::migrationHistory).toList());
+        assertThat(DatabaseTestImages.validate(configuration(withDatabases(base, withoutCurrencies)), "shop", log))
+            .containsExactly(manifest + " differs from what the configuration generates; run the build");
+
+        Files.writeString(manifest, "{\"image\": [}");
+        assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log))
+            .containsExactly(manifest + " differs from what the configuration generates; run the build");
+    }
+
+    @Test
+    void changedCredentialsMakeTheManifestStale()
+    {
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "old");
+
+        assertThat(DatabaseTestImages.validate(configuration(withCredentials(image(), new TestImagesConfiguration.Credentials("test", "test", "shop", "root"))), "shop", log))
+            .containsExactly(temp.resolve("image/Dockerfile") + " differs from what the configuration generates; run the build",
+                temp.resolve("image/database-test-image.json") + " differs from what the configuration generates; run the build");
+    }
+
+    @Test
+    void theManifestHoldsTheMySqlRootPasswordOnlyWhenTheConfigurationSetsIt()
+    {
+        TestImagesConfiguration configuration = configuration(withCredentials(image(), new TestImagesConfiguration.Credentials("app", "app-secret", "shop", "root-secret")));
+        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
+
+        assertThat(TestImageFlow.manifest(configuration, checked).json("old")).contains("""
+              "credentials": {
+                "user": "app",
+                "password": "app-secret",
+                "database": "shop",
+                "rootPassword": "root-secret"
+              },
+            """);
+    }
+
+    private static TestImagesConfiguration.Image withCredentials(TestImagesConfiguration.Image image, TestImagesConfiguration.Credentials credentials)
+    {
+        return new TestImagesConfiguration.Image(image.name(), image.databases(), image.before(), image.after(), image.container(), image.bake(), image.definers(),
+            credentials, image.workingDirectory(), image.references(), image.archiveRules());
+    }
+
+    @Test
+    void aManifestWithAnotherTagThanTheReferencesIsAProblem() throws IOException
+    {
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "202612181000-3f9a0c41b2de");
+
+        assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log)).containsExactly(temp.resolve("image/database-test-image.json")
+            + " names the tag 202612181000-3f9a0c41b2de, but the references hold old; run the build");
+    }
+
+    @Test
+    void theManifestNamesTheDatabasesAndTheirTables()
+    {
+        TestImagesConfiguration configuration = configuration(image());
+        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
+
+        assertThat(TestImageFlow.manifest(configuration, checked).json("202612181000-3f9a0c41b2de")).isEqualTo("""
+            {
+              "formatVersion": 1,
+              "engine": "mysql",
+              "image": {
+                "repository": "registry.example.com/team/shop-mysql",
+                "tag": "202612181000-3f9a0c41b2de"
+              },
+              "credentials": {
+                "user": "test",
+                "password": "test",
+                "database": "shop"
+              },
+              "databases": [
+                {
+                  "name": "shop",
+                  "schemaName": "shop",
+                  "dataTables": [
+                    "currencies"
+                  ],
+                  "historyTables": [
+                    "flyway_schema_history"
+                  ]
+                }
+              ]
+            }
+            """);
     }
 
     @Test
     void aChangedSettingMakesTheWorkingDirectoryStale() throws IOException
     {
         Path directory = temp.resolve("image");
-        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration(image()), "shop", null).image());
-        WorkingDirectory.write(directory, checked.spec(), new GeneratedScripts("SELECT 1;\n", null, null));
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "old");
 
         TestImagesConfiguration.Image initScripts = image();
         initScripts = new TestImagesConfiguration.Image(initScripts.name(), initScripts.databases(), initScripts.before(), initScripts.after(), initScripts.container(),

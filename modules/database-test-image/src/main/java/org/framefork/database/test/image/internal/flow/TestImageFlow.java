@@ -30,6 +30,7 @@ import org.framefork.database.test.image.internal.image.ContentHash;
 import org.framefork.database.test.image.internal.image.DockerCli;
 import org.framefork.database.test.image.internal.image.GeneratedScripts;
 import org.framefork.database.test.image.internal.image.ImageBuildStrategy;
+import org.framefork.database.test.image.internal.image.ImageManifest;
 import org.framefork.database.test.image.internal.image.ImageReuse;
 import org.framefork.database.test.image.internal.image.WorkingDirectory;
 import org.framefork.database.test.image.internal.reference.TagReference;
@@ -105,15 +106,34 @@ public final class TestImageFlow
         if (checked == null) {
             return result.problems();
         }
-        List<String> problems = WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand);
+        List<String> problems = new ArrayList<>(WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand));
+        Set<String> tags = referencedTags(checked.references());
+        if (WorkingDirectory.holdsBuild(checked.workingDirectory())) {
+            problems.addAll(manifest(configuration, checked).differences(checked.workingDirectory(), tags, buildCommand));
+        }
         if (problems.isEmpty()) {
-            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + referencedTags(checked.references()));
+            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + describe(tags));
         }
         return problems;
     }
 
-    /** The tags that the references hold, as the end of a sentence, or nothing when the image has no references. */
-    private static String referencedTags(List<TagReference> references)
+    /** What the manifest of the image holds but the tag, from the configuration, which the checks have accepted. */
+    public static ImageManifest manifest(TestImagesConfiguration configuration, ConfigurationCheck.CheckedImage checked)
+    {
+        TestImagesConfiguration.Image image = configuration.images().stream()
+            .filter(candidate -> candidate.name().equals(checked.name()))
+            .findFirst()
+            .orElseThrow();
+        List<ImageManifest.Database> databases = image.databases().stream()
+            .map(database -> new ImageManifest.Database(database.name(), Objects.requireNonNullElse(database.schemaName(), database.name()),
+                database.data().stream().filter(table -> !table.migrationHistory()).map(TestImagesConfiguration.DataTable::name).toList(),
+                database.data().stream().filter(TestImagesConfiguration.DataTable::migrationHistory).map(TestImagesConfiguration.DataTable::name).toList()))
+            .toList();
+        return new ImageManifest(checked.engine(), checked.repository().name(), checked.spec().credentials(), databases);
+    }
+
+    /** The tags that the references hold now, in the order of the references. */
+    private static Set<String> referencedTags(List<TagReference> references)
     {
         Set<String> tags = new LinkedHashSet<>();
         for (TagReference reference : references) {
@@ -122,11 +142,13 @@ public final class TestImageFlow
                 tags.add(tag);
             }
         }
-        return switch (tags.size()) {
-            case 0 -> "";
-            case 1 -> " (tag " + tags.iterator().next() + ")";
-            default -> " (the references hold different tags: " + String.join(", ", tags) + ")";
-        };
+        return tags;
+    }
+
+    /** The tag, as the end of a sentence, or nothing when the image has no references. A valid image has one tag: the manifest's. */
+    private static String describe(Set<String> tags)
+    {
+        return tags.isEmpty() ? "" : " (tag " + String.join(", ", tags) + ")";
     }
 
     /** @throws TestImageException with the problems of the configuration */
@@ -169,6 +191,7 @@ public final class TestImageFlow
             strategy.build(context.docker(), checked.workingDirectory(), name, checked.spec().platforms(), context.output());
         }
         context.log().info("Image: " + name);
+        manifest(configuration, checked).write(checked.workingDirectory(), tag);
 
         checkpoint("writing the references");
         List<Path> updated = TagReferences.write(checked.references(), tag);
