@@ -40,4 +40,16 @@ public record DatabaseSelection(String connection, String schemaName, List<Strin
     {
         return connection + "." + schemaName;
     }
+
+    /**
+     * Whether the selection holds a table of this name, judged by the name alone, as far as a check without the catalog can tell: a literal include names
+     * it, or a glob include matches it and no exclude does. The kinds are not considered, because only the catalog knows the table's kind.
+     */
+    public boolean selectsByName(String table)
+    {
+        if (historyTables.contains(table) || includes.contains(table)) {
+            return true;
+        }
+        return includes.stream().map(Glob::of).anyMatch(glob -> glob.matches(table)) && excludes.stream().map(Glob::of).noneMatch(glob -> glob.matches(table));
+    }
 }

@@ -11,6 +11,9 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.framefork.database.test.image.internal.archive.ArchiveException;
+import org.framefork.database.test.image.internal.archive.HistoryReader;
+import org.framefork.database.test.image.internal.archive.HistoryRow;
 import org.framefork.database.test.image.internal.connection.ConnectionSpec;
 import org.framefork.database.test.image.internal.connection.Connections;
 import org.framefork.database.test.image.internal.connection.Engine;
@@ -298,6 +301,19 @@ abstract class PostgresDataRowsSuite
                 .isInstanceOf(DataRowsException.class)
                 .hasMessageStartingWith("source.app: cannot read the rows of secret: ")
                 .hasMessageContaining("row-level security");
+        }
+    }
+
+    @Test
+    void theMigrationHistoryIsReadInTheOrderFlywayWroteIt() throws SQLException
+    {
+        try (Connection connection = open(source.getUsername(), PASSWORD)) {
+            assertThat(HistoryReader.read(connection, Engine.POSTGRESQL, "app", "flyway_schema_history", "source.app.flyway_schema_history")).containsExactly(
+                new HistoryRow(1, "1", "SQL", 123456789, true),
+                new HistoryRow(2, "2", "SQL", -98765432, true));
+            assertThatThrownBy(() -> HistoryReader.read(connection, Engine.POSTGRESQL, "app", "no_history", "source.app.no_history"))
+                .isInstanceOf(ArchiveException.class)
+                .hasMessageStartingWith("Cannot read the migration history source.app.no_history: ");
         }
     }
 

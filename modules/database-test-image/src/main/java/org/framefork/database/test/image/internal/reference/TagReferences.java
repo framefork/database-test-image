@@ -59,6 +59,45 @@ public final class TagReferences
     }
 
     /**
+     * Where the value of a reference is in its file.
+     *
+     * @param file the real path of the file
+     * @param start the index of the value's first character in the file's text
+     * @param end the index after the value's last character
+     */
+    public record Location(Path file, int start, int end)
+    {
+
+        public boolean overlaps(Location other)
+        {
+            return file.equals(other.file) && start < other.end && other.start < end;
+        }
+    }
+
+    /** Returns where the reference's value is, or null when it does not match exactly once or its file cannot be read; {@link #check} names the reason. */
+    public static @Nullable Location locate(TagReference reference)
+    {
+        Pattern pattern;
+        Path real;
+        try {
+            pattern = pattern(reference);
+            real = reference.file().toRealPath();
+        } catch (InvalidReference | IOException e) {
+            return null;
+        }
+        FileContent file = read(reference.file(), real);
+        if (file.error != null) {
+            return null;
+        }
+        Matcher matcher = pattern.matcher(file.content);
+        if (!matcher.find() || matcher.start(1) < 0 || matcher.start(1) == matcher.end(1)) {
+            return null;
+        }
+        Location location = new Location(real, matcher.start(1), matcher.end(1));
+        return matcher.find() ? null : location;
+    }
+
+    /**
      * Writes {@code tag} into every reference, or into none of them.
      *
      * <p>Each file is written to a temporary file in its directory, which then replaces it. So a file with several hard links stops sharing its content

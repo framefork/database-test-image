@@ -32,6 +32,17 @@ public final class CloudSqlTarget
     /** Returns one line per problem of the connection's settings, which {@link #target} refuses. */
     public static List<String> problems(ConnectionSpec.CloudSql spec)
     {
+        return problems(spec, true);
+    }
+
+    /**
+     * Returns one line per problem of the connection's settings.
+     *
+     * @param signInModeKnown false when the caller does not know whether the connection signs in with IAM or with a password, as an offline check without
+     *     passwords; the checks that depend on the sign-in mode are then skipped
+     */
+    public static List<String> problems(ConnectionSpec.CloudSql spec, boolean signInModeKnown)
+    {
         List<String> problems = new ArrayList<>();
         String prefix = "Connection " + spec.name() + ": ";
         if (!INSTANCE.matcher(spec.instance()).matches()) {
@@ -42,13 +53,13 @@ public final class CloudSqlTarget
             problems.add(prefix + "a PostgreSQL connection through Cloud SQL needs a database, because a PostgreSQL connection is to one database");
         }
         String impersonated = spec.impersonateServiceAccount();
-        if (impersonated != null && !spec.iamAuthentication()) {
+        if (signInModeKnown && impersonated != null && !spec.iamAuthentication()) {
             problems.add(prefix + "impersonating a service account needs IAM authentication; remove the password");
         }
         if (impersonated != null && !impersonated.endsWith(GOOGLE_ACCOUNT_DOMAIN)) {
             problems.add(prefix + "the account to impersonate must be a service account e-mail ending with " + GOOGLE_ACCOUNT_DOMAIN + ", not '" + impersonated + "'");
         }
-        if (spec.iamAuthentication()) {
+        if (signInModeKnown && spec.iamAuthentication()) {
             problems.addAll(iamUserProblems(spec, prefix));
         }
         return problems;

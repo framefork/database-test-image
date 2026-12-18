@@ -57,6 +57,26 @@ public final class Connections
         }
     }
 
+    /**
+     * One line per problem of the connection's settings, which {@link #open} would refuse, found without a driver or a network: what {@code validate}
+     * checks offline. No line holds a password or any part of a URL beyond the names of refused parameters.
+     */
+    public static List<String> problems(ConnectionSpec spec)
+    {
+        return problems(spec, true);
+    }
+
+    /**
+     * {@link #problems(ConnectionSpec)}, without the checks of a Cloud SQL connection that depend on its sign-in mode when {@code signInModeKnown} is false.
+     */
+    public static List<String> problems(ConnectionSpec spec, boolean signInModeKnown)
+    {
+        return switch (spec) {
+            case ConnectionSpec.Jdbc jdbc -> JdbcUrl.problems(jdbc.name(), jdbc.engine(), jdbc.url());
+            case ConnectionSpec.CloudSql cloudSql -> CloudSqlTarget.problems(cloudSql, signInModeKnown);
+        };
+    }
+
     private static JdbcTarget target(ConnectionSpec spec)
     {
         return switch (spec) {
