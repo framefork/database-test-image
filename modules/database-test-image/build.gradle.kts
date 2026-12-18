@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     implementation(libs.schema.dump)
+    implementation(libs.gson)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
