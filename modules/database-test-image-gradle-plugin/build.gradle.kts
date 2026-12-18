@@ -1,7 +1,7 @@
 plugins {
-    // TODO: replace these three, the POM block and the staging repository with the org.framefork.build.gradle-plugin-published convention once
-    //  framefork-gradle-plugins releases it. The library-published convention cannot publish a Gradle plugin: java-gradle-plugin adds its own
-    //  pluginMaven and marker publications, and the convention sets no POM on the markers, which Maven Central requires.
+    // The build conventions have no convention for publishing a Gradle plugin, so the POM block and the staging repository are set here. The
+    //  library-published convention cannot publish one: java-gradle-plugin adds its own pluginMaven and marker publications, and the convention sets
+    //  no POM on the markers, which Maven Central requires.
     id("org.framefork.build.library-internal")
     `java-gradle-plugin`
     `maven-publish`
@@ -10,9 +10,12 @@ plugins {
 project.description = "The Gradle plugin of database-test-image: builds container images of databases for tests from a databaseTestImages block"
 
 dependencies {
-    // Nothing of these is on the plugin's runtime classpath. The work actions run in an isolated class loader with this repository's core module
-    // and the JDBC drivers, resolved per build.
-    compileOnly(project(":database-test-image"))
+    // Only the module's own jar, for the configuration records that the tasks hand to the worker; schema-dump, Gson and the drivers stay off the
+    // consumer's build script class path. The work action runs in an isolated class loader with the module, its dependencies and the JDBC drivers,
+    // resolved per build (databaseTestImage*Classpath).
+    implementation(project(":database-test-image")) {
+        isTransitive = false
+    }
 
     testImplementation(project(":database-test-image"))
     testImplementation(libs.junit.jupiter)
@@ -102,5 +105,17 @@ publishing {
             name = "staging"
             url = uri(rootProject.layout.buildDirectory.dir("staging-deploy"))
         }
+        // The hermetic repository the TestKit suite resolves the plugin marker from (testing/testing-database-test-image-gradle-plugin).
+        maven {
+            name = "testkit"
+            // In the TestKit module's build directory, not the root project's, whose clean would race with the publishing in a `clean build`.
+            url = uri(rootProject.layout.projectDirectory.dir("testing/testing-database-test-image-gradle-plugin/build/testkit-repository"))
+        }
     }
+}
+
+// The TestKit module's clean deletes the repository; in a `clean build` it runs first. Matched by name: when configureEach runs, the task's
+// repository may not be set yet.
+tasks.withType<PublishToMavenRepository>().matching { it.name.endsWith("ToTestkitRepository") }.configureEach {
+    mustRunAfter(":testing-database-test-image-gradle-plugin:clean")
 }
