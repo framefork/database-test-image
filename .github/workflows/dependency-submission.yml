@@ -1,0 +1,12 @@
+name: Dependency Submission
+
+on:
+  push:
+    branches: [ 'master' ]
+
+permissions:
+  contents: write
+
+jobs:
+  submit:
+    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-dependency-submission.yml@v0.7.3

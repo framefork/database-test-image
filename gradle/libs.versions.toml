@@ -1,0 +1,20 @@
+[versions]
+schema-dump = "0.1.0"
+junit-jupiter = "6.0.3"
+testcontainers = "2.0.5"
+mysql-connector-j = "26.10.0"
+postgresql = "42.7.15"
+cloud-sql-connector = "1.31.3"
+flyway = "13.15.0"
+
+[libraries]
+schema-dump = { module = "org.framefork:schema-dump", version.ref = "schema-dump" }
+testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql", version.ref = "testcontainers" }
+testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
+mysql-connector-j = { module = "com.mysql:mysql-connector-j", version.ref = "mysql-connector-j" }
+postgresql = { module = "org.postgresql:postgresql", version.ref = "postgresql" }
+cloud-sql-mysql-socket-factory = { module = "com.google.cloud.sql:mysql-socket-factory-connector-j-8", version.ref = "cloud-sql-connector" }
+cloud-sql-postgres-socket-factory = { module = "com.google.cloud.sql:postgres-socket-factory", version.ref = "cloud-sql-connector" }
+flyway-core = { module = "org.flywaydb:flyway-core", version.ref = "flyway" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit-jupiter" }
+assertj-core = { module = "org.assertj:assertj-core", version = "3.27.7" }

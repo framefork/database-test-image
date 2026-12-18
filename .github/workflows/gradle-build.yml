@@ -1,0 +1,17 @@
+name: Run Checks via Gradle # publish-test-results.yml listens for this name, and the release looks for this file
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-gradle-build.yml@v0.7.3
+    with:
+      test-jdks: '[21, 25]'
+      check-lockfiles: true
