@@ -7,6 +7,8 @@ dependencies {
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
+    // Only to compare our checksum with Flyway's own; the module never calls Flyway.
+    testImplementation(libs.flyway.core)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
