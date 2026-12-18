@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     testImplementation(project(":database-test-image"))
+    testImplementation(libs.schema.dump)
     testImplementation(libs.testcontainers.mysql)
     testRuntimeOnly(libs.mysql.connector.j)
     testImplementation(libs.junit.jupiter)
