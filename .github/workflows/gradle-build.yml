@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build:
-    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-gradle-build.yml@v0.7.3
+    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-gradle-build.yml@v0.8.0
     with:
       test-jdks: '[21, 25]'
       check-lockfiles: true

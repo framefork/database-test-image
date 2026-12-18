@@ -4,10 +4,27 @@ plugins {
 
 dependencies {
     implementation(libs.schema.dump)
+    implementation(libs.gson)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
+    // Only to compare our checksum with Flyway's own; the module never calls Flyway.
+    testImplementation(libs.flyway.core)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 project.description = "Build a container image of a MySQL or PostgreSQL database that holds the production schema, its migration history and selected reference rows, for tests"
+
+publishing {
+    repositories {
+        // The hermetic repository the TestKit suite resolves the plugin's worker class path from (testing/testing-database-test-image-gradle-plugin).
+        maven {
+            name = "testkit"
+            url = uri(rootProject.layout.projectDirectory.dir("testing/testing-database-test-image-gradle-plugin/build/testkit-repository"))
+        }
+    }
+}
+
+tasks.withType<PublishToMavenRepository>().matching { it.name.endsWith("ToTestkitRepository") }.configureEach {
+    mustRunAfter(":testing-database-test-image-gradle-plugin:clean")
+}

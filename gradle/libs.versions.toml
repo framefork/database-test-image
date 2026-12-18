@@ -1,5 +1,6 @@
 [versions]
 schema-dump = "0.1.0"
+gson = "2.13.2"
 junit-jupiter = "6.0.3"
 testcontainers = "2.0.5"
 mysql-connector-j = "26.10.0"
@@ -9,6 +10,7 @@ flyway = "13.15.0"
 
 [libraries]
 schema-dump = { module = "org.framefork:schema-dump", version.ref = "schema-dump" }
+gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 testcontainers-mysql = { module = "org.testcontainers:testcontainers-mysql", version.ref = "testcontainers" }
 testcontainers-postgresql = { module = "org.testcontainers:testcontainers-postgresql", version.ref = "testcontainers" }
 mysql-connector-j = { module = "com.mysql:mysql-connector-j", version.ref = "mysql-connector-j" }
