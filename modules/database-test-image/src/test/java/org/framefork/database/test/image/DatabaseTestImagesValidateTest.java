@@ -489,10 +489,39 @@ class DatabaseTestImagesValidateTest
             .hasMessage("Connection production: impersonating a service account needs IAM authentication; remove the password");
     }
 
+    /**
+     * Without a user name, IAM authentication looks for the Google account. In tests the application default credentials are a file that does not exist, so
+     * the build fails before any connection is made, and nothing reaches Google.
+     */
+    @Test
+    void aMissingUserNameIsTakenFromTheGoogleAccountOnlyInABuild()
+    {
+        String noEarlierBuild = noEarlierBuild();
+        assertThat(DatabaseTestImages.validate(cloudSql(true, null, null), "shop", log)).containsExactly(noEarlierBuild);
+        assertThat(DatabaseTestImages.validate(cloudSql(null, null, null), "shop", log)).containsExactly(noEarlierBuild);
+        assertThat(DatabaseTestImages.validate(cloudSql(false, null, null), "shop", log))
+            .containsExactly("Connection production: a connection that signs in with a password needs a username");
+
+        String variable = System.getenv("GOOGLE_APPLICATION_CREDENTIALS");
+        assertThat(variable).as("the test task sets it to a file that does not exist").isNotNull();
+        assertThat(Path.of(variable)).doesNotExist();
+        assertThatThrownBy(() -> DatabaseTestImages.build(cloudSql(true, null, null), "shop", false, options().withPasswords(Map.of())))
+            .isInstanceOf(TestImageException.class)
+            .hasMessage("Connection production: the connection names no user, and the Google account of its IAM authentication cannot be found: the file "
+                + variable + " that GOOGLE_APPLICATION_CREDENTIALS names does not exist. Set the connection's username to skip this lookup");
+    }
+
     private TestImagesConfiguration cloudSql(@Nullable Boolean iamAuthentication, @Nullable String impersonate)
     {
-        return new TestImagesConfiguration(List.of(new TestImagesConfiguration.CloudSql("production", "mysql", "example-project:europe-west1:shop", "Reader",
-            iamAuthentication, null, temp.resolve("no-credentials.json").toFile(), impersonate, null, TestImagesConfiguration.Timeouts.DEFAULTS)), List.of(image()));
+        return cloudSql(iamAuthentication, impersonate, "Reader");
+    }
+
+    /** With no credentials file, so the application default credentials of the test task apply, which do not exist. */
+    private TestImagesConfiguration cloudSql(@Nullable Boolean iamAuthentication, @Nullable String impersonate, @Nullable String username)
+    {
+        return new TestImagesConfiguration(List.of(new TestImagesConfiguration.CloudSql("production", "mysql", "example-project:europe-west1:shop", username,
+            iamAuthentication, null, username == null ? null : temp.resolve("no-credentials.json").toFile(), impersonate, null, TestImagesConfiguration.Timeouts.DEFAULTS)),
+            List.of(image()));
     }
 
     @Test

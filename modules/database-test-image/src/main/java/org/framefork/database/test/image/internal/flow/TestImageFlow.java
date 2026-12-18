@@ -23,6 +23,8 @@ import org.framefork.database.test.image.internal.archive.HistoryRow;
 import org.framefork.database.test.image.internal.connection.ConnectionException;
 import org.framefork.database.test.image.internal.connection.ConnectionSpec;
 import org.framefork.database.test.image.internal.connection.Connections;
+import org.framefork.database.test.image.internal.connection.IamIdentity;
+import org.framefork.database.test.image.internal.connection.IamUsers;
 import org.framefork.database.test.image.internal.connection.Secret;
 import org.framefork.database.test.image.internal.data.DataRowsGenerator;
 import org.framefork.database.test.image.internal.data.DataSelection;
@@ -61,9 +63,10 @@ public final class TestImageFlow
      * @param pushBuilder the buildx builder of a pushed build, or null for the library's own {@code docker-container} builder. The public API passes null;
      *     tests that may not start a privileged container pass {@code default}
      * @param output receives the lines {@code docker} prints
+     * @param iamIdentity finds the Google account of a Cloud SQL connection with IAM authentication and no user name
      */
     public record Context(Map<String, String> passwords, ClassLoader driverClassLoader, DockerCli docker, @Nullable String pushBuilder, Instant now, BuildLog log,
-        Consumer<String> output)
+        Consumer<String> output, IamIdentity iamIdentity)
     {
 
         public Context
@@ -318,6 +321,9 @@ public final class TestImageFlow
                     throw new IllegalStateException("The connection " + name + " was not checked");
                 }
                 ConnectionSpec withPassword = withPassword(spec, context.passwords().get(name));
+                if (withPassword instanceof ConnectionSpec.CloudSql cloudSql) {
+                    withPassword = IamUsers.withUser(cloudSql, context.iamIdentity(), context.log()::info);
+                }
                 ClassLoader previous = Thread.currentThread().getContextClassLoader();
                 // The Cloud SQL connector loads its socket factory through the context class loader.
                 Thread.currentThread().setContextClassLoader(context.driverClassLoader());

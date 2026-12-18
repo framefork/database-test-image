@@ -59,15 +59,18 @@ public final class CloudSqlTarget
         if (impersonated != null && !impersonated.endsWith(GOOGLE_ACCOUNT_DOMAIN)) {
             problems.add(prefix + "the account to impersonate must be a service account e-mail ending with " + GOOGLE_ACCOUNT_DOMAIN + ", not '" + impersonated + "'");
         }
-        if (signInModeKnown && spec.iamAuthentication()) {
-            problems.addAll(iamUserProblems(spec, prefix));
+        if (signInModeKnown && !spec.iamAuthentication() && spec.username() == null) {
+            problems.add(prefix + "a connection that signs in with a password needs a username");
+        }
+        String user = spec.username();
+        if (signInModeKnown && spec.iamAuthentication() && user != null) {
+            problems.addAll(iamUserProblems(spec, user, prefix));
         }
         return problems;
     }
 
-    private static List<String> iamUserProblems(ConnectionSpec.CloudSql spec, String prefix)
+    private static List<String> iamUserProblems(ConnectionSpec.CloudSql spec, String user, String prefix)
     {
-        String user = spec.username();
         String impersonated = spec.impersonateServiceAccount();
         if (impersonated != null && impersonated.endsWith(GOOGLE_ACCOUNT_DOMAIN)) {
             String expected = iamUserName(spec.engine(), impersonated.toLowerCase(Locale.ROOT));
@@ -117,7 +120,11 @@ public final class CloudSqlTarget
         properties.setProperty("socketFactory", spec.engine().cloudSqlSocketFactory());
         properties.setProperty("cloudSqlInstance", spec.instance());
         properties.setProperty("cloudSqlRefreshStrategy", "lazy");
-        properties.setProperty("user", spec.username());
+        String user = spec.username();
+        if (user == null) {
+            throw new IllegalStateException("Connection " + spec.name() + ": the IAM user name was not derived before connecting");
+        }
+        properties.setProperty("user", user);
         Secret password = spec.password();
         if (password == null) {
             properties.setProperty("enableIamAuth", "true");

@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.framefork.database.test.image.internal.archive.ArchivePlan;
+import org.framefork.database.test.image.internal.connection.GoogleCredentialsIdentity;
 import org.framefork.database.test.image.internal.flow.TestImageFlow;
 import org.framefork.database.test.image.internal.image.DockerCli;
 import org.framefork.database.test.image.internal.schema.BuildLog;
@@ -85,8 +86,9 @@ public final class DatabaseTestImages
     {
         RunOptions.Docker docker = options.docker();
         TestImageLog log = options.log();
+        // This process's environment, not Docker's: the Cloud SQL connector reads the application default credentials from it too.
         return new TestImageFlow.Context(options.passwords(), options.driverClassLoader(), new DockerCli(docker.executable(), docker.environment()),
-            null, options.clock().instant(), buildLog(log), log::output);
+            null, options.clock().instant(), buildLog(log), log::output, GoogleCredentialsIdentity.of(System.getenv()));
     }
 
     private static List<ArchivedMigration> migrations(List<ArchivePlan.Move> moves)

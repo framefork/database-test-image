@@ -89,6 +89,19 @@ class CloudSqlTargetTest
     }
 
     @Test
+    void onlyAPasswordConnectionNeedsAUserName()
+    {
+        assertThat(CloudSqlTarget.problems(mysql(null, null, null, null, null, null))).isEmpty();
+        assertThat(CloudSqlTarget.problems(mysql(null, null, null, "reader@example-project.iam.gserviceaccount.com", null, null))).isEmpty();
+        assertThat(CloudSqlTarget.problems(mysql(null, null, null, null, new Secret("x"), null)))
+            .containsExactly("Connection shop: a connection that signs in with a password needs a username");
+        assertThat(CloudSqlTarget.problems(mysql(null, null, null, null, new Secret("x"), null), false)).isEmpty();
+        assertThatThrownBy(() -> CloudSqlTarget.target(mysql(null, null, null, null, null, null)))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("Connection shop: the IAM user name was not derived before connecting");
+    }
+
+    @Test
     void theImpersonatedAccountIsTheDatabaseUser()
     {
         String account = "reader@example-project.iam.gserviceaccount.com";
@@ -126,7 +139,7 @@ class CloudSqlTargetTest
         assertThatThrownBy(() -> IpType.parse("internal")).hasMessage("The IP type 'internal' is none of public, private, psc");
     }
 
-    private static CloudSql mysql(String user, @Nullable IpType ipType, @Nullable Path credentials, @Nullable String impersonate, @Nullable Secret password,
+    private static CloudSql mysql(@Nullable String user, @Nullable IpType ipType, @Nullable Path credentials, @Nullable String impersonate, @Nullable Secret password,
         @Nullable String database)
     {
         return new CloudSql("shop", Engine.MYSQL, INSTANCE, user, ipType, credentials, impersonate, password, database, Timeouts.DEFAULTS);

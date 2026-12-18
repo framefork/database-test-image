@@ -81,8 +81,8 @@ final class ConfigurationMapping
         if (connection.cloudSqlConfigured()) {
             CloudSqlSpec cloudSql = connection.getCloudSql();
             String instance = value(cloudSql.getInstance(), strict, path + " { cloudSql { instance", "unknown:unknown:unknown");
-            String username = value(cloudSql.getUsername(), strict, path + " { cloudSql { username", UNKNOWN_USER);
-            return new TestImagesConfiguration.CloudSql(name, engine, instance, username, null, cloudSql.getIpType().getOrNull(),
+            // Optional: without it, IAM authentication takes the user name of the Google account when the task runs.
+            return new TestImagesConfiguration.CloudSql(name, engine, instance, cloudSql.getUsername().getOrNull(), null, cloudSql.getIpType().getOrNull(),
                 file(cloudSql.getCredentialsFile().getOrNull()), cloudSql.getImpersonateServiceAccount().getOrNull(), cloudSql.getDatabase().getOrNull(), timeouts);
         }
         throw new GradleException("databaseTestImages { connections { " + name + " } } has neither jdbc { } nor cloudSql { }; add one of them.");

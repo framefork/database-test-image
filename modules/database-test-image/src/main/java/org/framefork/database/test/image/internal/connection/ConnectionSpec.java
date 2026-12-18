@@ -35,6 +35,7 @@ public sealed interface ConnectionSpec
      * built-in one.
      *
      * @param instance {@code project:region:instance}
+     * @param username the database user; null with IAM authentication takes it from the Google account, see {@link IamUsers}
      * @param ipType which address of the instance to use; null tries the public one, then the private one, as the connector does
      * @param credentialsFile a service account key; null uses Application Default Credentials
      * @param impersonateServiceAccount a service account to act as, which then is the database user; only with IAM authentication
@@ -44,7 +45,7 @@ public sealed interface ConnectionSpec
         String name,
         Engine engine,
         String instance,
-        String username,
+        @Nullable String username,
         @Nullable IpType ipType,
         @Nullable Path credentialsFile,
         @Nullable String impersonateServiceAccount,

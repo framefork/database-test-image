@@ -315,7 +315,7 @@ A statement takes the locks of a plain read, and can hold them for up to the sta
 mysql("shopSkProduction") {
     cloudSql {
         instance = "example-project:europe-west1:shop-sk"
-        username = "reader"                  // IAM authentication, unless a password is set
+        username = "reader"                  // optional with IAM authentication, which is used unless a password is set
         ipType = "private"                   // public | private | psc; without it, the connector chooses
         // credentialsFile = file("..."), impersonateServiceAccount = "...", password = providers.environmentVariable("...")
         // database = "billing"              // required on postgres
@@ -324,6 +324,8 @@ mysql("shopSkProduction") {
 ```
 
 The plugin puts the Cloud SQL Java connector on the worker class path only when a connection uses it. Without `password`, the connector signs in with IAM authentication and a Google token: from `credentialsFile`, or from the application default credentials. The IAM user name is in lowercase and has the form that Cloud SQL gives it: on MySQL the part of the e-mail address before `@`; on PostgreSQL the e-mail address of a person, or that of a service account without `.gserviceaccount.com`. `validate` checks the form when it knows the sign-in mode, which is when the password is set; in CI without the password variable it cannot tell IAM authentication from a password connection, and skips this check. The build and archive tasks always check it. `impersonateServiceAccount` needs IAM authentication, and the user is then the impersonated account.
+
+With IAM authentication, `username` is optional. Without it, the build and archive tasks take the user name of the Google account that signs in, in the form above, and log it once: the impersonated service account; else the account of `credentialsFile` or of the application default credentials, which are the file that `GOOGLE_APPLICATION_CREDENTIALS` names, else the file of `gcloud auth application-default login`. A service account key, and impersonated or external account credentials, name their account. A person's credentials do not, so the plugin asks Google for the account: it exchanges the refresh token for an access token and reads the e-mail from Google's OpenID Connect userinfo endpoint. Some credentials name no account, and the plugin then fails: `external_account_authorized_user`, and `external_account` without service account impersonation. The metadata server of a Google Cloud machine is not asked, and on Windows the gcloud folder under `%APPDATA%` is not read. In these cases, set `username`. When no account can be found, the task fails with what it tried; set `username` to avoid the lookup. `validate` never looks the account up, and accepts a missing `username` unless the connection has a password.
 
 The Cloud SQL support is tested up to the connector's start; no test reaches a real instance.
 

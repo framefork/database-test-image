@@ -73,7 +73,9 @@ public record TestImagesConfiguration(List<Connection> connections, List<Image> 
      * A connection through the Cloud SQL Java connector, which the build tool puts on the class path.
      *
      * @param instance {@code project:region:instance}
-     * @param username with IAM authentication the IAM user as Cloud SQL names it, else the database user
+     * @param username with IAM authentication the IAM user as Cloud SQL names it, else the database user. Null with IAM authentication: a build or an archive
+     *     run takes the user name of the Google account that signs in, the impersonated service account or the account of the credentials; {@code validate}
+     *     accepts it
      * @param iamAuthentication whether the connector signs in with a Google token; when false, the password is in {@link RunOptions#passwords()} under the
      *     connection's name. Null when the caller does not know: {@link DatabaseTestImages#validate} then skips the checks of the user name and of the
      *     impersonation that depend on it, and a build or an archive run signs in with a password when {@link RunOptions#passwords()} has one, else with IAM
@@ -86,7 +88,7 @@ public record TestImagesConfiguration(List<Connection> connections, List<Image> 
         String name,
         String engine,
         String instance,
-        String username,
+        @Nullable String username,
         @Nullable Boolean iamAuthentication,
         @Nullable String ipType,
         @Nullable File credentialsFile,
@@ -104,7 +106,6 @@ public record TestImagesConfiguration(List<Connection> connections, List<Image> 
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(engine, "engine");
             Objects.requireNonNull(instance, "instance");
-            Objects.requireNonNull(username, "username");
             Objects.requireNonNull(timeouts, "timeouts");
         }
     }

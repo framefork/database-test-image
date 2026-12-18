@@ -80,6 +80,27 @@ class WorkerFailureTest
         assertThat(result.getOutput()).contains("Connection shopSkProduction: cannot connect", "Unable to load GoogleCredentials from file").doesNotContain("ClassNotFoundException", "NoClassDefFoundError", "No suitable driver", "Cloud SQL Admin API");
     }
 
+    /**
+     * Without a user name, the build looks for the Google account in the connection's credentials file, which names none. The build fails before the Cloud
+     * SQL connector starts, so nothing reaches Google.
+     */
+    @Test
+    void aCloudSqlConnectionWithoutAUserNameNeedsAnAccountInItsCredentials()
+    {
+        ConsumerBuild build = PluginConfigurationTest.files(new ConsumerBuild(dir).settings().buildScript("", PluginConfigurationTest.KOTLIN_DSL
+            .replace("connection = \"shopProduction\"", "connection = \"shopSkProduction\"")
+            .replace("appliedOn(\"shopProduction\")", "")
+            .replaceFirst("username = \"reader\"(\\s+ipType)", "$1")));
+
+        BuildResult result = build.buildAndFail("buildShopTestImage", "--no-push");
+
+        assertThat(result.task(":buildShopTestImage").getOutcome()).isEqualTo(TaskOutcome.FAILED);
+        assertThat(result.getOutput())
+            .contains("Connection shopSkProduction: the connection names no user, and the Google account of its IAM authentication cannot be found: the credentials"
+                + " file " + dir.resolve("invalid-credentials.json") + " names no account e-mail. Set the connection's username to skip this lookup")
+            .doesNotContain("Cloud SQL Admin API");
+    }
+
     /** A port that refuses connections, and that nothing else can listen on as long as the socket is open: bound, but not listening. */
     private static Socket reservedPort() throws IOException
     {
