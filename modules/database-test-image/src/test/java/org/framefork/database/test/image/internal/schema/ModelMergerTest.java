@@ -9,6 +9,7 @@ import static org.framefork.database.test.image.internal.schema.Models.view;
 import java.util.List;
 import org.framefork.schema.dump.DatabaseObject;
 import org.framefork.schema.dump.Dialect;
+import org.framefork.schema.dump.Extension;
 import org.framefork.schema.dump.Schema;
 import org.framefork.schema.dump.SchemaModel;
 import org.junit.jupiter.api.Test;
@@ -56,6 +57,26 @@ class ModelMergerTest
             sourced("b.shop", List.of("shop"), view("shop", "orders", null)))))
             .isInstanceOf(SchemaScriptException.class)
             .hasMessage("The view shop.orders comes from both a.shop and b.shop; an image can hold only one of them");
+    }
+
+    @Test
+    void oneExtensionInTwoSchemasFailsAndOneInTheSameSchemaIsKeptOnce()
+    {
+        Extension inPublic = new Extension(Models.name("public", "citext"), "1.6", null, false, List.of());
+        Extension olderInPublic = new Extension(Models.name("public", "citext"), "1.5", null, false, List.of());
+        Extension inExt = new Extension(Models.name("ext", "citext"), "1.6", null, false, List.of());
+
+        SchemaModel merged = ModelMerger.merge(Dialect.POSTGRESQL, List.of(postgres("a.app", inPublic), postgres("b.app", olderInPublic)));
+        assertThat(merged.objects(Extension.class)).hasSize(1);
+
+        assertThatThrownBy(() -> ModelMerger.merge(Dialect.POSTGRESQL, List.of(postgres("a.app", inPublic), postgres("b.app", inExt))))
+            .isInstanceOf(SchemaScriptException.class)
+            .hasMessage("The extension citext is installed in the schemas ext and public; an image can install it in only one");
+    }
+
+    private static ModelMerger.SourcedModel postgres(String ref, DatabaseObject... objects)
+    {
+        return new ModelMerger.SourcedModel(ref, new SchemaModel(Dialect.POSTGRESQL, List.of("app"), List.of(objects), ""));
     }
 
     private static ModelMerger.SourcedModel sourced(String ref, List<String> schemas, DatabaseObject... objects)

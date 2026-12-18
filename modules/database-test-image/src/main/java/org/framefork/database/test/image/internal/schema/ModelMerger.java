@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.framefork.schema.dump.DatabaseObject;
 import org.framefork.schema.dump.Dialect;
 import org.framefork.schema.dump.Extension;
@@ -20,7 +22,9 @@ import org.jspecify.annotations.Nullable;
  * Merges the models of every load of an image into one, so that the render orders all objects together and the dependency check sees every edge.
  *
  * <p>A schema, extension, foreign server or foreign-data wrapper that two loads hold alike is kept once: two connections to one PostgreSQL database
- * both see {@code public}. Two of them that differ, and any other object that two loads hold, fail, because the image could hold only one of them.
+ * both see {@code public}. Two of them that differ, and any other object that two loads hold, fail, because the image could hold only one of them. So
+ * two PostgreSQL entries may name the same schema on two connections, as long as no table, view, routine or type of it comes from both. One extension in
+ * two schemas fails too.
  */
 final class ModelMerger
 {
@@ -72,6 +76,15 @@ final class ModelMerger
                 }
             }
         }
+        // CREATE EXTENSION IF NOT EXISTS does nothing for an extension that another schema already holds.
+        Map<String, Set<String>> extensionSchemas = new TreeMap<>();
+        objects.values().stream().map(Sourced::object).filter(object -> object instanceof Extension)
+            .forEach(object -> extensionSchemas.computeIfAbsent(object.name().name(), name -> new TreeSet<>()).add(object.name().schema()));
+        extensionSchemas.forEach((name, inSchemas) -> {
+            if (inSchemas.size() > 1) {
+                problems.add("The extension " + name + " is installed in the schemas " + String.join(" and ", inSchemas) + "; an image can install it in only one");
+            }
+        });
         if (!problems.isEmpty()) {
             throw new SchemaScriptException(problems);
         }

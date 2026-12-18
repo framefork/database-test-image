@@ -2,6 +2,7 @@ package org.framefork.database.test.image.internal.schema;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -10,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.framefork.database.test.image.internal.connection.Engine;
@@ -18,6 +21,7 @@ import org.framefork.schema.dump.DependencyLoadMode;
 import org.framefork.schema.dump.Dialect;
 import org.framefork.schema.dump.LoadOptions;
 import org.framefork.schema.dump.ObjectKind;
+import org.framefork.schema.dump.ObjectName;
 import org.framefork.schema.dump.RenderOptions;
 import org.framefork.schema.dump.Rule;
 import org.framefork.schema.dump.SchemaLoader;
@@ -62,23 +66,27 @@ public final class SchemaScriptGenerator
      */
     public static SchemaScripts generate(SchemaScriptRequest request, Map<String, Connection> connections, BuildLog log)
     {
-        if (request.engine() != Engine.MYSQL) {
-            throw new IllegalArgumentException("The schema scripts support MySQL only");
-        }
-        Dialect dialect = Dialect.MYSQL;
+        boolean mysql = request.engine() == Engine.MYSQL;
+        Dialect dialect = mysql ? Dialect.MYSQL : Dialect.POSTGRESQL;
 
-        checkPrivileges(request, connections, log);
+        if (mysql) {
+            checkPrivileges(request, connections, log);
+        }
         List<ResolvedSelection> selections = resolve(request, connections, log);
 
         List<ModelMerger.SourcedModel> models = new ArrayList<>();
         List<String> problems = new ArrayList<>();
         for (ResolvedSelection selection : selections) {
-            models.addAll(load(selection, connection(connections, selection.database()), problems, log));
+            models.addAll(load(request.engine(), selection, connection(connections, selection.database()), problems, log));
         }
         if (!problems.isEmpty()) {
             throw new SchemaScriptException(problems);
         }
         SchemaModel model = ModelMerger.merge(dialect, models);
+        if (!mysql) {
+            PostgresScripts.collationWarnings(model).forEach(log::warn);
+            model = PostgresScripts.withBorrowedSequences(model);
+        }
 
         DependencyCheck.Report report = DependencyCheck.check(model);
         if (!report.missing().isEmpty()) {
@@ -90,12 +98,12 @@ public final class SchemaScriptGenerator
         }
         report.warnings().forEach(log::warn);
 
-        RenderOptions options = MySqlScripts.renderOptions(request.definers(), request.credentialsUser());
+        RenderOptions options = mysql ? MySqlScripts.renderOptions(request.definers(), request.credentialsUser()) : PostgresScripts.renderOptions();
         String header = ScriptHeader.of(request.engine(), request.databases());
         String schema = render(new SchemaModel(model.dialect(), model.schemas(), model.objects().stream().filter(SECOND_SCRIPT.negate()).toList(), model.searchPath()), options);
         String triggers = render(new SchemaModel(model.dialect(), model.schemas(), model.objects().stream().filter(SECOND_SCRIPT).toList(), model.searchPath()), options);
         return new SchemaScripts(
-            header + MySqlScripts.preparation(model, request.databases(), request.credentialsUser(), request.definers()) + schema,
+            header + (mysql ? MySqlScripts.preparation(model, request.databases(), request.credentialsUser(), request.definers()) : "") + schema,
             triggers.isEmpty() ? null : header + triggers,
             model,
             selections);
@@ -124,6 +132,9 @@ public final class SchemaScriptGenerator
         List<ResolvedSelection> selections = new ArrayList<>();
         Set<String> refs = new HashSet<>();
         Map<String, String> refsBySchema = new HashMap<>();
+        Map<String, List<PostgresScripts.Partition>> partitionsByConnection = new HashMap<>();
+        List<CrossSchemaPartition> crossSchemaPartitions = new ArrayList<>();
+        String what = request.engine() == Engine.MYSQL ? "database" : "schema";
         for (DatabaseSelection database : request.databases()) {
             if (!refs.add(database.ref())) {
                 problems.add(database.ref() + " is in the image twice");
@@ -137,26 +148,90 @@ public final class SchemaScriptGenerator
             }
             Connection connection = connection(connections, database);
             List<CatalogRelation> catalog;
+            ResolvedSelection selection;
             try {
-                if (!MySqlScripts.schemaExists(connection, database.schemaName())) {
-                    problems.add("The database " + database.schemaName() + " does not exist on the connection " + database.connection() + ", or its user cannot see it");
+                boolean exists = request.engine() == Engine.MYSQL
+                    ? MySqlScripts.schemaExists(connection, database.schemaName())
+                    : PostgresScripts.schemaExists(connection, database.schemaName());
+                if (!exists) {
+                    problems.add("The " + what + " " + database.schemaName() + " does not exist on the connection " + database.connection() + ", or its user cannot see it");
                     continue;
                 }
-                catalog = MySqlScripts.relations(connection, database.schemaName());
+                catalog = request.engine() == Engine.MYSQL
+                    ? MySqlScripts.relations(connection, database.schemaName())
+                    : PostgresScripts.relations(connection, database.schemaName());
+                ResolvedSelection resolved = SelectionResolver.resolve(database, catalog, problems);
+                if (request.engine() == Engine.POSTGRESQL) {
+                    List<PostgresScripts.Partition> partitions = partitionsByConnection.get(database.connection());
+                    if (partitions == null) {
+                        partitions = PostgresScripts.partitions(connection);
+                        partitionsByConnection.put(database.connection(), partitions);
+                    }
+                    resolved = withPartitions(resolved, partitions, crossSchemaPartitions);
+                }
+                selection = resolved;
             } catch (SQLException e) {
                 throw new SchemaScriptException(database.ref() + ": cannot read the tables and views: " + e.getMessage(), e);
             }
-            ResolvedSelection selection = SelectionResolver.resolve(database, catalog, problems);
             for (String name : selection.excluded()) {
                 log.info(database.ref() + ": excluding " + name);
             }
             log.info(database.ref() + ": " + selection.tables().size() + " tables, " + selection.views().size() + " views");
             selections.add(selection);
         }
+        Set<String> selected = new HashSet<>();
+        for (ResolvedSelection selection : selections) {
+            selection.selected().forEach(relation -> selected.add(selection.database().connection() + "\u0000" + selection.database().schemaName() + "." + relation.name()));
+        }
+        for (CrossSchemaPartition cross : crossSchemaPartitions) {
+            if (!selected.contains(cross.ref().connection() + "\u0000" + cross.partition().partition())) {
+                problems.add(cross.ref().ref() + ": the partition " + cross.partition().partition() + " of the selected table " + cross.partition().parent()
+                    + " is in another schema. Select it in an entry of that schema, or the table refuses the rows of its range");
+            }
+        }
         if (!problems.isEmpty()) {
             throw new SchemaScriptException(problems);
         }
         return selections;
+    }
+
+    /** A partition of a selected table that lives in another schema than its table. */
+    private record CrossSchemaPartition(DatabaseSelection ref, PostgresScripts.Partition partition)
+    {
+    }
+
+    /**
+     * The selection with the partitions of its selected tables, and theirs, as a partitioned table without its partitions refuses every row. A partition
+     * that an exclude matches stays out. A partition in another schema is collected, to be checked against the other entries.
+     */
+    private static ResolvedSelection withPartitions(ResolvedSelection selection, List<PostgresScripts.Partition> partitions, List<CrossSchemaPartition> crossSchema)
+    {
+        DatabaseSelection database = selection.database();
+        String schema = database.schemaName();
+        List<Glob> excludes = database.excludes().stream().map(Glob::of).toList();
+        TreeMap<String, CatalogRelation> selected = new TreeMap<>();
+        selection.selected().forEach(relation -> selected.put(relation.name(), relation));
+        Set<String> excluded = new TreeSet<>(selection.excluded());
+        ArrayDeque<String> parents = new ArrayDeque<>(selection.tables());
+        while (!parents.isEmpty()) {
+            String parent = parents.remove();
+            for (PostgresScripts.Partition partition : partitions) {
+                if (!partition.parent().is(schema, parent)) {
+                    continue;
+                }
+                String name = partition.partition().name();
+                if (!partition.partition().schema().equals(schema)) {
+                    crossSchema.add(new CrossSchemaPartition(database, partition));
+                } else if (excludes.stream().anyMatch(exclude -> exclude.matches(name))) {
+                    excluded.add(name);
+                    selected.remove(name);
+                } else if (selected.putIfAbsent(name, new CatalogRelation(name, ObjectKind.TABLE)) == null) {
+                    parents.add(name);
+                    excluded.remove(name);
+                }
+            }
+        }
+        return new ResolvedSelection(database, List.copyOf(selected.values()), List.copyOf(excluded));
     }
 
     /**
@@ -166,7 +241,7 @@ public final class SchemaScriptGenerator
      *
      * @param problems receives a line per selected table or view that the load did not return
      */
-    private static List<ModelMerger.SourcedModel> load(ResolvedSelection selection, Connection connection, List<String> problems, BuildLog log)
+    private static List<ModelMerger.SourcedModel> load(Engine engine, ResolvedSelection selection, Connection connection, List<String> problems, BuildLog log)
     {
         DatabaseSelection database = selection.database();
         String schema = database.schemaName();
@@ -207,6 +282,9 @@ public final class SchemaScriptGenerator
                 .dependencies(DependencyLoadMode.IGNORE)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, rest)));
+            if (engine == Engine.POSTGRESQL && database.kinds().contains(ObjectKind.EXTENSION)) {
+                models.addAll(usedExtensions(database, connection, models));
+            }
         } catch (SQLException e) {
             throw new SchemaScriptException(database.ref() + ": cannot load the schema: " + loadFailure(e), e);
         }
@@ -233,6 +311,31 @@ public final class SchemaScriptGenerator
             return message;
         }
         return message.substring(0, advice) + ". Grant the user the privileges in parentheses, or leave the objects out of the image with the excludes or the kinds";
+    }
+
+    /**
+     * The extensions that the loaded objects use and that are installed in a schema the image does not select, each with its schema, which the extension
+     * does not create. An exclude that matches the extension's name keeps it out, and the dependency check then names what needs it.
+     */
+    private static List<ModelMerger.SourcedModel> usedExtensions(DatabaseSelection database, Connection connection, List<ModelMerger.SourcedModel> loaded)
+        throws SQLException
+    {
+        List<DatabaseObject> objects = loaded.stream().flatMap(sourced -> sourced.model().objects().stream()).toList();
+        List<Glob> excludes = database.excludes().stream().map(Glob::of).toList();
+        List<ModelMerger.SourcedModel> models = new ArrayList<>();
+        for (ObjectName extension : PostgresScripts.missingExtensions(objects)) {
+            if (excludes.stream().anyMatch(exclude -> exclude.matches(extension.name()))) {
+                continue;
+            }
+            LoadOptions options = LoadOptions.builder()
+                .schemas(extension.schema())
+                .includes(Pattern.quote(extension.schema()) + "\\." + Pattern.quote(extension.name()))
+                .kinds(ObjectKind.SCHEMA, ObjectKind.EXTENSION)
+                .dependencies(DependencyLoadMode.IGNORE)
+                .build();
+            models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, options)));
+        }
+        return models;
     }
 
     /** The model without the triggers and rules whose names an exclude matches, each logged. */

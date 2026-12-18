@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     testImplementation(project(":database-test-image"))
+    testImplementation(libs.schema.dump)
     testImplementation(libs.testcontainers.postgresql)
     testRuntimeOnly(libs.postgresql)
     testImplementation(libs.junit.jupiter)
