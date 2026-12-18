@@ -158,6 +158,7 @@ final class MySqlScripts
      *   <li>Without {@code SHOW_ROUTINE} or the global {@code SELECT}, MySQL hides the functions and procedures, or shows them without a definition, so the
      *       image would lack them. That is a problem when the kinds of a database hold FUNCTION or PROCEDURE.</li>
      *   <li>Without the global {@code SELECT}, a view loses its edges to the databases the user cannot read: a warning.</li>
+     *   <li>A partial revoke takes a global privilege away on one database, so it counts there as missing.</li>
      *   <li>Without {@code TRIGGER} on a database whose triggers the image copies, MySQL leaves the triggers out: a warning.</li>
      * </ul>
      */
@@ -172,13 +173,14 @@ final class MySqlScripts
             return new PrivilegeCheck(List.of(), List.of("Connection " + connectionName + ": cannot read the privileges of the user, so missing routines, triggers and"
                 + " dependencies may go unnoticed: " + e.getMessage()));
         }
-        MySqlGrants parsed = MySqlGrants.parse(grants);
+        MySqlGrants parsed = MySqlGrants.parse(grants, partialRevokes(connection));
         List<String> problems = new ArrayList<>();
         List<String> withRoutines = databases.stream()
             .filter(database -> database.kinds().contains(ObjectKind.FUNCTION) || database.kinds().contains(ObjectKind.PROCEDURE))
             .map(DatabaseSelection::schemaName)
+            .filter(database -> !parsed.hasGlobalOn("SELECT", database))
             .toList();
-        if (!withRoutines.isEmpty() && !parsed.hasGlobal("SHOW_ROUTINE") && !parsed.hasGlobal("SELECT")) {
+        if (!withRoutines.isEmpty() && !parsed.hasGlobalGrant("SHOW_ROUTINE")) {
             problems.add("Connection " + connectionName + ": the user has neither the SHOW_ROUTINE privilege nor the global SELECT privilege, so MySQL hides the"
                 + " functions and procedures of " + String.join(", ", withRoutines) + " and the image would lack them. Grant the user SHOW_ROUTINE, or leave"
                 + " FUNCTION and PROCEDURE out of the kinds");
@@ -195,5 +197,15 @@ final class MySqlScripts
             }
         }
         return new PrivilegeCheck(problems, warnings);
+    }
+
+    /** The server's {@code partial_revokes}, or on when it cannot be read, because then a grant's database name never matches more than itself. */
+    private static boolean partialRevokes(Connection connection)
+    {
+        try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery("SELECT @@global.partial_revokes")) {
+            return !rs.next() || rs.getInt(1) != 0;
+        } catch (SQLException e) {
+            return true;
+        }
     }
 }
