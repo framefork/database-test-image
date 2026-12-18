@@ -30,7 +30,7 @@ public final class DatabaseTestImages
      * Checks the image without production and without Docker: the configuration, the files it names, the references, the archive folders, and whether the
      * committed part of the working directory is what a build would write. The tables a pattern matches are not checked, because that needs production.
      *
-     * @param log receives the warnings
+     * @param log receives the warnings, and one line that confirms a valid image with the tag that its references hold
      * @return one line per problem; empty when the image is valid
      */
     public static List<String> validate(TestImagesConfiguration configuration, String image, TestImageLog log)

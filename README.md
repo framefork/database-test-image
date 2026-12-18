@@ -180,7 +180,7 @@ Each image `<name>` gets three tasks:
 
 - `build<Name>TestImage` runs the whole build. When the image has archive rules, it moves the migrations last. `--no-push` builds for the local platform and loads the image into the local Docker.
 - `archive<Name>Migrations` reads the migration histories and moves the migrations. It builds no image and changes no reference.
-- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL. Until the first build is committed, it fails with "holds no build yet" and names the build task to run.
+- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL. Until the first build is committed, it fails with "holds no build yet" and names the build task to run. When the image is valid, it prints one line that says so, with the tag that the references hold.
 
 `buildTestImages` and `validateTestImages` run the tasks of every image. `buildTestImages --no-push` passes `--no-push` to each image task.
 

@@ -32,6 +32,7 @@ import org.framefork.database.test.image.internal.image.GeneratedScripts;
 import org.framefork.database.test.image.internal.image.ImageBuildStrategy;
 import org.framefork.database.test.image.internal.image.ImageReuse;
 import org.framefork.database.test.image.internal.image.WorkingDirectory;
+import org.framefork.database.test.image.internal.reference.TagReference;
 import org.framefork.database.test.image.internal.reference.TagReferences;
 import org.framefork.database.test.image.internal.schema.BuildLog;
 import org.framefork.database.test.image.internal.schema.SchemaScriptGenerator;
@@ -94,7 +95,7 @@ public final class TestImageFlow
     /**
      * The offline checks, and the comparison of the working directory with a fresh render. Opens no connection and runs no program.
      *
-     * @return one line per problem; the warnings go to the log
+     * @return one line per problem; the warnings go to the log, and so does one line that confirms a valid image
      */
     public static List<String> validate(TestImagesConfiguration configuration, String image, String buildCommand, BuildLog log)
     {
@@ -104,7 +105,28 @@ public final class TestImageFlow
         if (checked == null) {
             return result.problems();
         }
-        return WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand);
+        List<String> problems = WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand);
+        if (problems.isEmpty()) {
+            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + referencedTags(checked.references()));
+        }
+        return problems;
+    }
+
+    /** The tags that the references hold, as the end of a sentence, or nothing when the image has no references. */
+    private static String referencedTags(List<TagReference> references)
+    {
+        Set<String> tags = new LinkedHashSet<>();
+        for (TagReference reference : references) {
+            String tag = TagReferences.current(reference);
+            if (tag != null) {
+                tags.add(tag);
+            }
+        }
+        return switch (tags.size()) {
+            case 0 -> "";
+            case 1 -> " (tag " + tags.iterator().next() + ")";
+            default -> " (the references hold different tags: " + String.join(", ", tags) + ")";
+        };
     }
 
     /** @throws TestImageException with the problems of the configuration */
