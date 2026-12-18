@@ -88,6 +88,8 @@ SHOP_DB_URL=jdbc:mysql://db.example.com:3306/ SHOP_DB_PASSWORD=... ./gradlew bui
 
 `--no-push` builds for the platform of your Docker server and loads the image into your local Docker. Without it, the image is built for every platform and pushed. Commit the working directory and the changed reference file.
 
+With `--no-push`, the check for an image with the same content lists only the images of your local Docker (`docker image ls`), never the registry: after `docker rmi`, or on a machine that has not pulled the image, the same content is built again under a new timestamp tag, and the reference files and the manifest are rewritten with it.
+
 Until that first build is committed, `check` fails with "holds no build yet", because `validateShopTestImage` has no working directory to compare. Run `buildShopTestImage` once, which needs production access, then commit the working directory; its `.gitignore` keeps `init.d/` out.
 
 ## Quick start: PostgreSQL
