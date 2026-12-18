@@ -1,6 +1,7 @@
 package org.framefork.database.test.image.gradle;
 
 import org.framefork.database.test.image.gradle.internal.TestImageWorkAction;
+import org.gradle.api.provider.Property;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
@@ -18,9 +19,16 @@ public abstract class ValidateTestImage extends AbstractTestImageTask
     @Internal
     public abstract SetProperty<String> getConnectionsWithPassword();
 
+    /** The tasks that build the image, named when the working directory holds no earlier build. */
+    @Internal
+    public abstract Property<String> getBuildCommand();
+
     @TaskAction
     public void validate()
     {
-        submit(TestImageWorkAction.VALIDATE, work -> work.getConnectionsWithPassword().set(getConnectionsWithPassword()));
+        submit(TestImageWorkAction.VALIDATE, work -> {
+            work.getConnectionsWithPassword().set(getConnectionsWithPassword());
+            work.getBuildCommand().set(getBuildCommand());
+        });
     }
 }

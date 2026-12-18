@@ -35,8 +35,19 @@ public final class DatabaseTestImages
      */
     public static List<String> validate(TestImagesConfiguration configuration, String image, TestImageLog log)
     {
+        return validate(configuration, image, log, "DatabaseTestImages.build for the image " + image);
+    }
+
+    /**
+     * {@link #validate(TestImagesConfiguration, String, TestImageLog)}, for a caller that builds the image with a command of its own, such as a build tool's
+     * task.
+     *
+     * @param buildCommand what builds the image, named when the working directory holds no earlier build, for example {@code buildShopTestImage}
+     */
+    public static List<String> validate(TestImagesConfiguration configuration, String image, TestImageLog log, String buildCommand)
+    {
         try {
-            return TestImageFlow.validate(configuration, image, buildLog(log));
+            return TestImageFlow.validate(configuration, image, buildCommand, buildLog(log));
         } catch (TestImageException e) {
             throw e;
         } catch (RuntimeException e) {

@@ -88,6 +88,8 @@ SHOP_DB_URL=jdbc:mysql://db.example.com:3306/ SHOP_DB_PASSWORD=... ./gradlew bui
 
 `--no-push` builds for the platform of your Docker server and loads the image into your local Docker. Without it, the image is built for every platform and pushed. Commit the working directory and the changed reference file.
 
+Until that first build is committed, `check` fails with "holds no build yet", because `validateShopTestImage` has no working directory to compare. Run `buildShopTestImage` once, which needs production access, then commit the working directory; its `.gitignore` keeps `init.d/` out.
+
 ## Quick start: PostgreSQL
 
 A PostgreSQL connection is to one database, so the database is in the URL. A database entry of the image is a schema of that database.
@@ -168,6 +170,8 @@ databaseTestImages {
 }
 ```
 
+As with MySQL, `check` fails with "holds no build yet" until you run `buildBillingTestImage` once and commit the working directory.
+
 In Groovy, a misspelled block name inside a container, such as `tabel('x') { }`, can create an entry instead of failing. `validate` catches most such mistakes, but prefer the Kotlin DSL.
 
 ## Tasks
@@ -176,7 +180,7 @@ Each image `<name>` gets three tasks:
 
 - `build<Name>TestImage` runs the whole build. When the image has archive rules, it moves the migrations last. `--no-push` builds for the local platform and loads the image into the local Docker.
 - `archive<Name>Migrations` reads the migration histories and moves the migrations. It builds no image and changes no reference.
-- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL.
+- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL. Until the first build is committed, it fails with "holds no build yet" and names the build task to run.
 
 `buildTestImages` and `validateTestImages` run the tasks of every image. `buildTestImages --no-push` passes `--no-push` to each image task.
 

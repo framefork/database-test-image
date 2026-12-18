@@ -115,6 +115,7 @@ public abstract class DatabaseTestImagePlugin implements Plugin<Project>
                 task.getConfiguration().set(offlineConfiguration);
                 task.getWorkerClasspath().from(classpaths.validate());
                 task.getConnectionsWithPassword().set(connectionsWithPassword);
+                task.getBuildCommand().set("build" + capitalized + "TestImage (or " + BUILD_ALL_TASK + ")");
             });
             project.getTasks().register("build" + capitalized + "TestImage", BuildTestImage.class, task -> {
                 task.setGroup(GROUP);

@@ -80,8 +80,22 @@ class DatabaseTestImagesValidateTest
     void aValidImageWithoutAnEarlierBuildAsksForTheBuild()
     {
         assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log))
-            .containsExactly("The working directory " + temp.resolve("image") + " holds no earlier build; run the build first");
+            .containsExactly(noEarlierBuild());
         assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    void theProblemOfAMissingBuildNamesTheCallersBuildCommand()
+    {
+        assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log, "buildShopTestImage"))
+            .containsExactly("The working directory " + temp.resolve("image") + " holds no build yet. Run buildShopTestImage once and commit the directory, except"
+                + " init.d/; until then, this check fails");
+    }
+
+    private String noEarlierBuild()
+    {
+        return "The working directory " + temp.resolve("image") + " holds no build yet. Run DatabaseTestImages.build for the image shop once and commit the"
+            + " directory, except init.d/; until then, this check fails";
     }
 
     @Test
@@ -323,7 +337,7 @@ class DatabaseTestImagesValidateTest
             null, null, null, TestImagesConfiguration.Timeouts.DEFAULTS);
         TestImagesConfiguration configuration = new TestImagesConfiguration(List.of(cloudSql), List.of(image()));
         assertThat(DatabaseTestImages.validate(configuration, "shop", log)).containsExactly(
-            "The working directory " + temp.resolve("image") + " holds no earlier build; run the build first");
+            noEarlierBuild());
 
         assertThatThrownBy(() -> DatabaseTestImages.build(configuration, "shop", false, options().withPasswords(Map.of())))
             .isInstanceOf(TestImageException.class)
@@ -338,7 +352,7 @@ class DatabaseTestImagesValidateTest
     @Test
     void anUnknownSignInModeSkipsTheChecksThatDependOnItOnlyInValidate()
     {
-        String noEarlierBuild = "The working directory " + temp.resolve("image") + " holds no earlier build; run the build first";
+        String noEarlierBuild = noEarlierBuild();
         String uppercase = "Connection production: Cloud SQL names IAM users in lowercase, so use 'reader', not 'Reader'";
         assertThat(DatabaseTestImages.validate(cloudSql(null, null), "shop", log)).containsExactly(noEarlierBuild);
         assertThat(DatabaseTestImages.validate(cloudSql(null, "reader@example-project.iam.gserviceaccount.com"), "shop", log)).containsExactly(noEarlierBuild);

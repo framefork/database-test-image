@@ -76,7 +76,8 @@ class PostgresFlowTest
             RunOptions options = RunOptions.of(Map.of("production", PASSWORD), log(log)).withClock(Clock.fixed(Instant.parse("2026-12-18T10:00:00Z"), ZoneOffset.UTC));
 
             assertThat(DatabaseTestImages.validate(configuration, "shop", log(log))).containsExactly(
-                "The working directory " + temp.resolve("image") + " holds no earlier build; run the build first");
+                "The working directory " + temp.resolve("image") + " holds no build yet. Run DatabaseTestImages.build for the image shop once and commit the directory,"
+                    + " except init.d/; until then, this check fails");
 
             BuildResult first = DatabaseTestImages.build(configuration, "shop", false, options);
             images.add(first.image());

@@ -136,11 +136,14 @@ public final class WorkingDirectory
      * Compares the files of the directory that a project commits with what {@link #write} would write: every file but the {@code init.d} directory, which
      * holds production data and stays out of git. One line per problem: the directory or its marker is missing, a file is missing or differs, or a file is
      * there that no build writes. A custom Dockerfile that cannot be read or used is one problem of its own.
+     *
+     * @param buildCommand what builds the image, named in the problem of a directory without an earlier build
      */
-    public static List<String> differences(Path directory, ImageSpec spec)
+    public static List<String> differences(Path directory, ImageSpec spec, String buildCommand)
     {
         if (!Files.isDirectory(directory) || !Files.isRegularFile(directory.resolve(MARKER), LinkOption.NOFOLLOW_LINKS)) {
-            return List.of("The working directory " + directory + " holds no earlier build; run the build first");
+            return List.of("The working directory " + directory + " holds no build yet. Run " + buildCommand + " once and commit the directory, except " + INIT_DIRECTORY
+                + "/; until then, this check fails");
         }
         Map<String, String> expected;
         try {

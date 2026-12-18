@@ -96,7 +96,7 @@ public final class TestImageFlow
      *
      * @return one line per problem; the warnings go to the log
      */
-    public static List<String> validate(TestImagesConfiguration configuration, String image, BuildLog log)
+    public static List<String> validate(TestImagesConfiguration configuration, String image, String buildCommand, BuildLog log)
     {
         ConfigurationCheck.Result result = ConfigurationCheck.check(configuration, image, null);
         result.warnings().forEach(log::warn);
@@ -104,7 +104,7 @@ public final class TestImageFlow
         if (checked == null) {
             return result.problems();
         }
-        return WorkingDirectory.differences(checked.workingDirectory(), checked.spec());
+        return WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand);
     }
 
     /** @throws TestImageException with the problems of the configuration */
