@@ -98,7 +98,26 @@ abstract class MySqlSchemaScriptSuite
                 "CREATE USER 'role_reader'@'%' IDENTIFIED BY 'reader-password' DEFAULT ROLE 'full_reader'",
                 "CREATE USER 'viewless_reader'@'%' IDENTIFIED BY 'reader-password'",
                 "GRANT SELECT ON shop.* TO 'viewless_reader'@'%'",
-                "GRANT SHOW_ROUTINE ON *.* TO 'viewless_reader'@'%'")) {
+                "GRANT SHOW_ROUTINE ON *.* TO 'viewless_reader'@'%'",
+                // MySQL uses only the first database grant that matches: one without wildcards, else the most specific pattern.
+                "CREATE USER 'exact_reader'@'%' IDENTIFIED BY 'reader-password'",
+                "GRANT SELECT, SHOW VIEW ON shop.* TO 'exact_reader'@'%'",
+                "GRANT SELECT, SHOW VIEW, TRIGGER ON `sho%`.* TO 'exact_reader'@'%'",
+                "CREATE USER 'nested_pattern_reader'@'%' IDENTIFIED BY 'reader-password'",
+                "GRANT SELECT, SHOW VIEW ON `shop%`.* TO 'nested_pattern_reader'@'%'",
+                "GRANT SELECT, SHOW VIEW, TRIGGER ON `sh%`.* TO 'nested_pattern_reader'@'%'",
+                "CREATE USER 'pattern_reader'@'%' IDENTIFIED BY 'reader-password'",
+                "GRANT SELECT, SHOW VIEW, TRIGGER ON `sho%`.* TO 'pattern_reader'@'%'",
+                // An escaped name does not decide alone: with any active role, even one about another database, MySQL uses the pattern my% first.
+                "CREATE DATABASE my_db",
+                "CREATE TABLE my_db.items (id int PRIMARY KEY, total int NOT NULL)",
+                "CREATE TRIGGER my_db.items_bi BEFORE INSERT ON my_db.items FOR EACH ROW SET NEW.total = GREATEST(NEW.total, 0)",
+                "CREATE ROLE 'unrelated_role'",
+                // Also lets the user open the connection, whose URL names the database shop.
+                "GRANT SELECT ON shop.* TO 'unrelated_role'",
+                "CREATE USER 'escaped_reader'@'%' IDENTIFIED BY 'reader-password' DEFAULT ROLE 'unrelated_role'",
+                "GRANT SELECT, SHOW VIEW, TRIGGER ON `my\\_db`.* TO 'escaped_reader'@'%'",
+                "GRANT SELECT, SHOW VIEW ON `my%`.* TO 'escaped_reader'@'%'")) {
                 statement.execute(sql);
             }
         }
@@ -314,6 +333,57 @@ abstract class MySqlSchemaScriptSuite
             "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers of its tables"
                 + " without an error");
         assertThat(throughRole.warnings).isEmpty();
+    }
+
+    /**
+     * A database grant without wildcards hides a pattern that also matches, and a more specific pattern hides a broader one, so MySQL hides the triggers of
+     * {@code shop} from both users. A pattern alone still confirms the privilege.
+     */
+    @Test
+    void onlyTheFirstMatchingDatabaseGrantCounts() throws SQLException
+    {
+        String warning = "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers"
+            + " of its tables without an error";
+        for (String user : List.of("exact_reader", "nested_pattern_reader")) {
+            Generated generated = generateAs(user);
+
+            assertThat(generated.scripts().triggers()).as(user).isNull();
+            assertThat(generated.warnings()).as(user).contains(warning);
+        }
+        Generated pattern = generateAs("pattern_reader");
+
+        assertThat(pattern.scripts().triggers()).contains("orders_ai");
+        assertThat(pattern.warnings()).doesNotContain(warning);
+    }
+
+    @Test
+    void aGrantWithAnEscapedNameDoesNotDecideAloneForAUserWithARole() throws SQLException
+    {
+        DatabaseSelection myDb = new DatabaseSelection("source", "my_db", List.of("items"), List.of(), EnumSet.of(ObjectKind.TABLE, ObjectKind.TRIGGER), List.of());
+        CollectingLog log = new CollectingLog();
+        SchemaScripts scripts;
+        try (Connection connection = open("escaped_reader", "reader-password")) {
+            scripts = SchemaScriptGenerator.generate(request(Definers.KEEP, myDb), Map.of("source", connection), log);
+        }
+
+        assertThat(scripts.triggers()).isNull();
+        assertThat(log.warnings).contains("Connection source: cannot confirm that the user has the TRIGGER privilege on the database my_db. Without it, MySQL leaves"
+            + " out the triggers of its tables without an error");
+    }
+
+    private record Generated(SchemaScripts scripts, List<String> warnings)
+    {
+    }
+
+    /** Orders, with its triggers, and the tables they need; read without routines, which these users may not read. */
+    private Generated generateAs(String user) throws SQLException
+    {
+        DatabaseSelection shop = new DatabaseSelection("source", "shop", List.of("orders", "customers", "audit_log"), List.of(),
+            EnumSet.of(ObjectKind.TABLE, ObjectKind.TRIGGER), List.of());
+        CollectingLog log = new CollectingLog();
+        try (Connection connection = open(user, "reader-password")) {
+            return new Generated(SchemaScriptGenerator.generate(request(Definers.KEEP, shop), Map.of("source", connection), log), log.warnings);
+        }
     }
 
     /** A reader with SELECT and SHOW VIEW only sees no routines; without a check, the image would lack them without an error. */

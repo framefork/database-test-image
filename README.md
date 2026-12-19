@@ -13,7 +13,7 @@ A build of one image runs these steps, and stops at the first failure:
 2. It opens a read-only session to each production database the image reads, and reads the migration histories, the schema and the rows of the data tables.
 3. It writes the working directory: a Dockerfile, the init scripts and a few helper files. Commit this directory; `validate` compares it with the configuration. The init scripts with the production schema and rows are in its `init.d/`, which the directory's own `.gitignore` keeps out of git; they reach your colleagues only inside the image.
 4. It hashes the working directory. When the registry, or with `--no-push` the local Docker, already has an image whose tag holds the same hash, it reuses that tag. Otherwise it builds and pushes the image, tagged `<yyyyMMddHHmm>-<hash>`.
-5. It writes the tag into the reference files and moves the archived migrations.
+5. It writes the manifest `database-test-image.json` into the working directory, then the tag into the reference files, and moves the archived migrations.
 
 A failure in any step before the last leaves the reference files and the migrations as they were. When the last step fails or is cancelled, the image exists and the reference files hold its tag; only the moved migrations go back, and the error says so.
 
@@ -87,6 +87,10 @@ SHOP_DB_URL=jdbc:mysql://db.example.com:3306/ SHOP_DB_PASSWORD=... ./gradlew bui
 ```
 
 `--no-push` builds for the platform of your Docker server and loads the image into your local Docker. Without it, the image is built for every platform and pushed. Commit the working directory and the changed reference file.
+
+With `--no-push`, the check for an image with the same content lists only the images of your local Docker (`docker image ls`), never the registry: after `docker rmi`, or on a machine that has not pulled the image, the same content is built again under a new timestamp tag, and the reference files and the manifest are rewritten with it.
+
+Until that first build is committed, `check` fails with "holds no build yet", because `validateShopTestImage` has no working directory to compare. Run `buildShopTestImage` once, which needs production access, then commit the working directory; its `.gitignore` keeps `init.d/` out.
 
 ## Quick start: PostgreSQL
 
@@ -168,6 +172,8 @@ databaseTestImages {
 }
 ```
 
+As with MySQL, `check` fails with "holds no build yet" until you run `buildBillingTestImage` once and commit the working directory.
+
 In Groovy, a misspelled block name inside a container, such as `tabel('x') { }`, can create an entry instead of failing. `validate` catches most such mistakes, but prefer the Kotlin DSL.
 
 ## Tasks
@@ -176,7 +182,7 @@ Each image `<name>` gets three tasks:
 
 - `build<Name>TestImage` runs the whole build. When the image has archive rules, it moves the migrations last. `--no-push` builds for the local platform and loads the image into the local Docker.
 - `archive<Name>Migrations` reads the migration histories and moves the migrations. It builds no image and changes no reference.
-- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL.
+- `validate<Name>TestImage` checks the image without production and without Docker. `check` runs it, so CI catches a configuration or a working directory that does not match. It needs no JDBC driver and no database URL. Until the first build is committed, it fails with "holds no build yet" and names the build task to run. When the image is valid, it prints one line that says so, with the tag that the references hold.
 
 `buildTestImages` and `validateTestImages` run the tasks of every image. `buildTestImages --no-push` passes `--no-push` to each image task.
 
@@ -300,7 +306,7 @@ spring.flyway.ignore-migration-patterns=*:missing,*:future
 
 Every session is read-only, in UTC, with the statement and lock timeouts set, and the plugin sends only its own `SELECT` and `SHOW` statements. A read-only session refuses writes, but it is no sandbox: the user's rights still apply. Give the plugin a user that can only read.
 
-- **MySQL:** `SELECT` and `SHOW VIEW` on the databases the images read, and the global `SHOW_ROUTINE`. Without `SHOW_ROUTINE` or the global `SELECT`, MySQL hides the functions and procedures, so the build fails when the kinds hold FUNCTION or PROCEDURE; grant `SHOW_ROUTINE`, or leave both kinds out. Without the `TRIGGER` privilege, MySQL hides the triggers of a table without an error; without `EVENT`, the events. Without the global `SELECT`, MySQL does not show what a view reads in a database the user cannot read, so the dependency check cannot find such gaps. The build warns about each missing privilege it can detect.
+- **MySQL:** `SELECT` and `SHOW VIEW` on the databases the images read, and the global `SHOW_ROUTINE`. Without `SHOW_ROUTINE` or the global `SELECT`, MySQL hides the functions and procedures, so the build fails when the kinds hold FUNCTION or PROCEDURE; grant `SHOW_ROUTINE`, or leave both kinds out. Without the `TRIGGER` privilege, MySQL hides the triggers of a table without an error; without `EVENT`, the events. Without the global `SELECT`, MySQL does not show what a view reads in a database the user cannot read, so the dependency check cannot find such gaps. The build warns about each missing privilege it can detect. It reads the privileges from `SHOW GRANTS`, so those of roles that are active at login count, and so do global and database grants, but not table grants. With `partial_revokes` on, a `REVOKE … ON db.*` takes a global privilege away on that database, even when another role grants it there, and MySQL reads `_`, `%` and `\` in a grant's database name as plain characters. Of several database grants that match a database, MySQL uses one only, so the check confirms a privilege when the grant that names the database exactly has it, or else when every matching grant has it. A grant names the database exactly when its name holds no `_`, `%` or `\`; an escaped name such as `` `my\_db` `` counts as one more pattern, because with an active role MySQL may use another matching pattern first.
 - **PostgreSQL:** `USAGE` on the schemas and `SELECT` on the tables and views. The session turns row-level security off; a table whose rows the policies would hide fails the build, unless the user bypasses row-level security.
 
 A statement takes the locks of a plain read, and can hold them for up to the statement timeout. On a busy table, a waiting schema change can then block other queries for that long.
@@ -311,7 +317,7 @@ A statement takes the locks of a plain read, and can hold them for up to the sta
 mysql("shopSkProduction") {
     cloudSql {
         instance = "example-project:europe-west1:shop-sk"
-        username = "reader"                  // IAM authentication, unless a password is set
+        username = "reader"                  // optional with IAM authentication, which is used unless a password is set
         ipType = "private"                   // public | private | psc; without it, the connector chooses
         // credentialsFile = file("..."), impersonateServiceAccount = "...", password = providers.environmentVariable("...")
         // database = "billing"              // required on postgres
@@ -320,6 +326,8 @@ mysql("shopSkProduction") {
 ```
 
 The plugin puts the Cloud SQL Java connector on the worker class path only when a connection uses it. Without `password`, the connector signs in with IAM authentication and a Google token: from `credentialsFile`, or from the application default credentials. The IAM user name is in lowercase and has the form that Cloud SQL gives it: on MySQL the part of the e-mail address before `@`; on PostgreSQL the e-mail address of a person, or that of a service account without `.gserviceaccount.com`. `validate` checks the form when it knows the sign-in mode, which is when the password is set; in CI without the password variable it cannot tell IAM authentication from a password connection, and skips this check. The build and archive tasks always check it. `impersonateServiceAccount` needs IAM authentication, and the user is then the impersonated account.
+
+With IAM authentication, `username` is optional. Without it, the build and archive tasks take the user name of the Google account that signs in, in the form above, and log it once: the impersonated service account; else the account of `credentialsFile` or of the application default credentials, which are the file that `GOOGLE_APPLICATION_CREDENTIALS` names, else the file of `gcloud auth application-default login`. A service account key, and impersonated or external account credentials, name their account. A person's credentials do not, so the plugin asks Google for the account: it exchanges the refresh token for an access token and reads the e-mail from Google's OpenID Connect userinfo endpoint. Some credentials name no account, and the plugin then fails: `external_account_authorized_user`, and `external_account` without service account impersonation. The metadata server of a Google Cloud machine is not asked, and on Windows the gcloud folder under `%APPDATA%` is not read. In these cases, set `username`. When no account can be found, the task fails with what it tried; set `username` to avoid the lookup. `validate` never looks the account up, and accepts a missing `username` unless the connection has a password.
 
 The Cloud SQL support is tested up to the connector's start; no test reaches a real instance.
 
@@ -338,6 +346,65 @@ MySQLContainer mysql = new MySQLContainer(DockerImageName.parse("registry.exampl
 - **A tmpfs data directory** works and is faster: mount it on `/var/lib/mysql` for MySQL, on `/var/lib/postgresql` for PostgreSQL 17 and 18. The image copies the baked data into an empty data directory when it starts. A tmpfs is empty after every restart, so the rows that a test wrote are gone.
 - `POSTGRES_PASSWORD` and the other password variables are ignored at run time: the baked data directory already has its users.
 - Run the container as the database's own user. Another `--user` fails.
+
+### The manifest
+
+Each build writes `database-test-image.json` into the working directory, so tests can learn what the image holds, for example which tables a cleanup between tests must leave alone. Commit it with the rest of the directory. The content hash leaves it out, because it holds the tag, and the tag holds the hash. `validate` fails when it is missing, when it does not match the configuration, or when its tag is not the one the references hold.
+
+```json
+{
+  "formatVersion": 1,
+  "engine": "mysql",
+  "image": {
+    "repository": "registry.example.com/team/shop-mysql",
+    "tag": "202612181000-3f9a0c41b2de"
+  },
+  "credentials": {
+    "user": "test",
+    "password": "test",
+    "database": "shop"
+  },
+  "databases": [
+    {
+      "name": "shop",
+      "schemaName": "shop",
+      "dataTables": [
+        "countries",
+        "currencies"
+      ],
+      "historyTables": [
+        "flyway_schema_history"
+      ]
+    }
+  ]
+}
+```
+
+- `formatVersion`: the version of this format, now 1. A reader should refuse a version it does not know; within one version, fields may be added.
+- `engine`: `mysql` or `postgres`.
+- `image`: the repository and the tag of the image.
+- `credentials`: the accounts of the image itself, from the image's `credentials { }`, so tests connect without repeating them: `user`, `password` and `database`, and for MySQL `rootPassword` when the configuration sets it (without it, root has `password`). These are the test image's own accounts, which the image bakes in. They are never the credentials of a connection. The file is committed in plain text, so do not give the image a password that is used anywhere else.
+- `databases`: one entry per database entry of the image. `name` is the entry's name, which does not depend on the connection; `schemaName` is the MySQL database or PostgreSQL schema, the same in production and in the image. `dataTables` are the data tables that are no migration history, and `historyTables` the migration histories.
+- Order: through the Gradle plugin, the databases and the tables in `dataTables` and `historyTables` are listed by name, as the plugin sorts every named block so that the generated files do not depend on the order of the build script. Through `DatabaseTestImages`, the order of the lists you pass is kept.
+
+Reading it in a test, with Jackson:
+
+```java
+JsonNode manifest = new ObjectMapper().readTree(Path.of("src/test/docker/shop/database-test-image.json").toFile());
+JsonNode credentials = manifest.get("credentials");
+String user = credentials.get("user").asText();
+String password = credentials.get("password").asText();
+String databaseName = credentials.get("database").asText();
+// connect to the started container with user, password and databaseName
+
+Set<String> keep = new HashSet<>();
+for (JsonNode database : manifest.get("databases")) {
+    String schema = database.get("schemaName").asText();
+    database.get("dataTables").forEach(table -> keep.add(schema + "." + table.asText()));
+    database.get("historyTables").forEach(table -> keep.add(schema + "." + table.asText()));
+}
+// truncate every other table between tests
+```
 
 ## Registries and pushing
 

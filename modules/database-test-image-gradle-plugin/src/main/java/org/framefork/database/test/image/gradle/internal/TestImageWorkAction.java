@@ -50,7 +50,7 @@ public abstract class TestImageWorkAction implements WorkAction<TestImageWorkPar
         String operation = parameters.getOperation().get();
         if (operation.equals(VALIDATE)) {
             TestImagesConfiguration configuration = withSignInModes(parameters.getConfiguration().get(), parameters.getConnectionsWithPassword().get());
-            List<String> problems = DatabaseTestImages.validate(configuration, image, log);
+            List<String> problems = DatabaseTestImages.validate(configuration, image, log, parameters.getBuildCommand().get());
             if (!problems.isEmpty()) {
                 throw new GradleException("The image " + image + " is not valid:\n" + String.join("\n", problems));
             }

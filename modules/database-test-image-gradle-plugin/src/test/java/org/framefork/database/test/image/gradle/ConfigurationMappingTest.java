@@ -140,8 +140,9 @@ class ConfigurationMappingTest
             connections.mysql("cloud", connection -> connection.cloudSql(cloudSql -> { }));
         });
 
+        // A Cloud SQL user name is optional: without it, IAM authentication takes the one of the Google account.
         assertThat(ConfigurationMapping.map(extension, Set.of()).connections()).containsExactly(
-            new TestImagesConfiguration.CloudSql("cloud", "mysql", "unknown:unknown:unknown", "unknown", null, null, null, null, null,
+            new TestImagesConfiguration.CloudSql("cloud", "mysql", "unknown:unknown:unknown", null, null, null, null, null, null,
                 TestImagesConfiguration.Timeouts.DEFAULTS),
             new TestImagesConfiguration.Jdbc("production", "postgres", "jdbc:postgresql://unknown.invalid/unknown", "unknown", TestImagesConfiguration.Timeouts.DEFAULTS));
         assertThatThrownBy(() -> ConfigurationMapping.map(extension, Set.of("production")))

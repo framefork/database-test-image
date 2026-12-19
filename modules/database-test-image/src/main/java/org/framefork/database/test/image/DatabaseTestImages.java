@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.framefork.database.test.image.internal.archive.ArchivePlan;
+import org.framefork.database.test.image.internal.connection.GoogleCredentialsIdentity;
 import org.framefork.database.test.image.internal.flow.TestImageFlow;
 import org.framefork.database.test.image.internal.image.DockerCli;
 import org.framefork.database.test.image.internal.schema.BuildLog;
@@ -30,13 +31,24 @@ public final class DatabaseTestImages
      * Checks the image without production and without Docker: the configuration, the files it names, the references, the archive folders, and whether the
      * committed part of the working directory is what a build would write. The tables a pattern matches are not checked, because that needs production.
      *
-     * @param log receives the warnings
+     * @param log receives the warnings, and one line that confirms a valid image with the tag that its references hold
      * @return one line per problem; empty when the image is valid
      */
     public static List<String> validate(TestImagesConfiguration configuration, String image, TestImageLog log)
     {
+        return validate(configuration, image, log, "DatabaseTestImages.build for the image " + image);
+    }
+
+    /**
+     * {@link #validate(TestImagesConfiguration, String, TestImageLog)}, for a caller that builds the image with a command of its own, such as a build tool's
+     * task.
+     *
+     * @param buildCommand what builds the image, named when the working directory holds no earlier build, for example {@code buildShopTestImage}
+     */
+    public static List<String> validate(TestImagesConfiguration configuration, String image, TestImageLog log, String buildCommand)
+    {
         try {
-            return TestImageFlow.validate(configuration, image, buildLog(log));
+            return TestImageFlow.validate(configuration, image, buildCommand, buildLog(log));
         } catch (TestImageException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -74,8 +86,9 @@ public final class DatabaseTestImages
     {
         RunOptions.Docker docker = options.docker();
         TestImageLog log = options.log();
+        // This process's environment, not Docker's: the Cloud SQL connector reads the application default credentials from it too.
         return new TestImageFlow.Context(options.passwords(), options.driverClassLoader(), new DockerCli(docker.executable(), docker.environment()),
-            null, options.clock().instant(), buildLog(log), log::output);
+            null, options.clock().instant(), buildLog(log), log::output, GoogleCredentialsIdentity.of(System.getenv()));
     }
 
     private static List<ArchivedMigration> migrations(List<ArchivePlan.Move> moves)

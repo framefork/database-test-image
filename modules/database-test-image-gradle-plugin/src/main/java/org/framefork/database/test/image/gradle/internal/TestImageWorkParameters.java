@@ -23,6 +23,9 @@ public interface TestImageWorkParameters extends WorkParameters
 
     MapProperty<String, String> getPasswords();
 
+    /** For {@code validate}: the tasks that build the image, named when the working directory holds no earlier build. */
+    Property<String> getBuildCommand();
+
     /** For {@code validate}, which gets no password: the connections that have one. */
     SetProperty<String> getConnectionsWithPassword();
 

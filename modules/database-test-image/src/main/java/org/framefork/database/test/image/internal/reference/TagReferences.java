@@ -77,6 +77,23 @@ public final class TagReferences
     /** Returns where the reference's value is, or null when it does not match exactly once or its file cannot be read; {@link #check} names the reason. */
     public static @Nullable Location locate(TagReference reference)
     {
+        Found found = find(reference);
+        return found == null ? null : found.location();
+    }
+
+    /** Returns the value the reference holds now, or null when it does not match exactly once or its file cannot be read. */
+    public static @Nullable String current(TagReference reference)
+    {
+        Found found = find(reference);
+        return found == null ? null : found.value();
+    }
+
+    private record Found(Location location, String value)
+    {
+    }
+
+    private static @Nullable Found find(TagReference reference)
+    {
         Pattern pattern;
         Path real;
         try {
@@ -93,8 +110,8 @@ public final class TagReferences
         if (!matcher.find() || matcher.start(1) < 0 || matcher.start(1) == matcher.end(1)) {
             return null;
         }
-        Location location = new Location(real, matcher.start(1), matcher.end(1));
-        return matcher.find() ? null : location;
+        Found found = new Found(new Location(real, matcher.start(1), matcher.end(1)), matcher.group(1));
+        return matcher.find() ? null : found;
     }
 
     /**

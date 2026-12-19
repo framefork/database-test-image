@@ -105,7 +105,9 @@ class MySqlConsumerTest
             assertThat(migrations(build, "migration")).containsExactly("V202403010000__trigger.sql");
             assertThat(migrations(build, "archive")).containsExactly("V202401010000__orders.sql", "V202402010000__currencies.sql");
 
-            assertThat(build.build("validateShopTestImage").task(":validateShopTestImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+            BuildResult validate = build.build("validateShopTestImage");
+            assertThat(validate.task(":validateShopTestImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+            assertThat(validate.getOutput()).contains("[:validateShopTestImage] Test image shop: configuration and working directory are up to date (tag " + tag + ")");
         } finally {
             Docker.removeImages(REPOSITORY);
         }

@@ -16,7 +16,7 @@ import java.util.stream.Stream;
 /**
  * The hash of the working directory, which names the content of an image.
  *
- * <p>SHA-256 over every file but the marker, in the order of their relative paths with {@code /}: for each file its path, a NUL byte, its bytes and a NUL
+ * <p>SHA-256 over every file but the marker and the {@link ImageManifest}, whose tag depends on this hash, in the order of their relative paths with {@code /}: for each file its path, a NUL byte, its bytes and a NUL
  * byte. The first twelve hexadecimal digits are the hash. The Dockerfile holds the base image, the credentials, the bake mode and the platforms, so a
  * change of any of them changes the hash, as a change of a script does.
  */
@@ -48,7 +48,7 @@ public final class ContentHash
         }
         try (Stream<Path> walk = Files.walk(root)) {
             List<Path> files = walk.filter(Files::isRegularFile)
-                .filter(file -> !root.relativize(file).toString().equals(WorkingDirectory.MARKER))
+                .filter(file -> !List.of(WorkingDirectory.MARKER, ImageManifest.FILE).contains(relative(root, file)))
                 .sorted((a, b) -> relative(root, a).compareTo(relative(root, b)))
                 .toList();
             if (files.stream().noneMatch(file -> relative(root, file).equals(ImageFiles.DOCKERFILE))) {

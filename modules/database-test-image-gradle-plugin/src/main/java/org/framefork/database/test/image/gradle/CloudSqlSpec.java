@@ -10,7 +10,10 @@ public abstract class CloudSqlSpec
     /** {@code project:region:instance}. */
     public abstract Property<String> getInstance();
 
-    /** With IAM authentication the IAM user as Cloud SQL names it, else the database user. */
+    /**
+     * With IAM authentication the IAM user as Cloud SQL names it, else the database user. Optional with IAM authentication: the build and archive tasks then
+     * take the user name of the Google account that signs in, the impersonated service account or the account of the credentials.
+     */
     public abstract Property<String> getUsername();
 
     /** Switches IAM authentication off. Set it from a provider, as {@link JdbcSpec#getPassword()} says. */

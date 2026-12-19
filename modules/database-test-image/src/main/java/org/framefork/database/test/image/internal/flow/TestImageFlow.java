@@ -23,6 +23,8 @@ import org.framefork.database.test.image.internal.archive.HistoryRow;
 import org.framefork.database.test.image.internal.connection.ConnectionException;
 import org.framefork.database.test.image.internal.connection.ConnectionSpec;
 import org.framefork.database.test.image.internal.connection.Connections;
+import org.framefork.database.test.image.internal.connection.IamIdentity;
+import org.framefork.database.test.image.internal.connection.IamUsers;
 import org.framefork.database.test.image.internal.connection.Secret;
 import org.framefork.database.test.image.internal.data.DataRowsGenerator;
 import org.framefork.database.test.image.internal.data.DataSelection;
@@ -30,8 +32,10 @@ import org.framefork.database.test.image.internal.image.ContentHash;
 import org.framefork.database.test.image.internal.image.DockerCli;
 import org.framefork.database.test.image.internal.image.GeneratedScripts;
 import org.framefork.database.test.image.internal.image.ImageBuildStrategy;
+import org.framefork.database.test.image.internal.image.ImageManifest;
 import org.framefork.database.test.image.internal.image.ImageReuse;
 import org.framefork.database.test.image.internal.image.WorkingDirectory;
+import org.framefork.database.test.image.internal.reference.TagReference;
 import org.framefork.database.test.image.internal.reference.TagReferences;
 import org.framefork.database.test.image.internal.schema.BuildLog;
 import org.framefork.database.test.image.internal.schema.SchemaScriptGenerator;
@@ -59,9 +63,10 @@ public final class TestImageFlow
      * @param pushBuilder the buildx builder of a pushed build, or null for the library's own {@code docker-container} builder. The public API passes null;
      *     tests that may not start a privileged container pass {@code default}
      * @param output receives the lines {@code docker} prints
+     * @param iamIdentity finds the Google account of a Cloud SQL connection with IAM authentication and no user name
      */
     public record Context(Map<String, String> passwords, ClassLoader driverClassLoader, DockerCli docker, @Nullable String pushBuilder, Instant now, BuildLog log,
-        Consumer<String> output)
+        Consumer<String> output, IamIdentity iamIdentity)
     {
 
         public Context
@@ -94,9 +99,9 @@ public final class TestImageFlow
     /**
      * The offline checks, and the comparison of the working directory with a fresh render. Opens no connection and runs no program.
      *
-     * @return one line per problem; the warnings go to the log
+     * @return one line per problem; the warnings go to the log, and so does one line that confirms a valid image
      */
-    public static List<String> validate(TestImagesConfiguration configuration, String image, BuildLog log)
+    public static List<String> validate(TestImagesConfiguration configuration, String image, String buildCommand, BuildLog log)
     {
         ConfigurationCheck.Result result = ConfigurationCheck.check(configuration, image, null);
         result.warnings().forEach(log::warn);
@@ -104,7 +109,49 @@ public final class TestImageFlow
         if (checked == null) {
             return result.problems();
         }
-        return WorkingDirectory.differences(checked.workingDirectory(), checked.spec());
+        List<String> problems = new ArrayList<>(WorkingDirectory.differences(checked.workingDirectory(), checked.spec(), buildCommand));
+        Set<String> tags = referencedTags(checked.references());
+        if (WorkingDirectory.holdsBuild(checked.workingDirectory())) {
+            problems.addAll(manifest(configuration, checked).differences(checked.workingDirectory(), tags, buildCommand));
+        }
+        if (problems.isEmpty()) {
+            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + describe(tags));
+        }
+        return problems;
+    }
+
+    /** What the manifest of the image holds but the tag, from the configuration, which the checks have accepted. */
+    public static ImageManifest manifest(TestImagesConfiguration configuration, ConfigurationCheck.CheckedImage checked)
+    {
+        TestImagesConfiguration.Image image = configuration.images().stream()
+            .filter(candidate -> candidate.name().equals(checked.name()))
+            .findFirst()
+            .orElseThrow();
+        List<ImageManifest.Database> databases = image.databases().stream()
+            .map(database -> new ImageManifest.Database(database.name(), Objects.requireNonNullElse(database.schemaName(), database.name()),
+                database.data().stream().filter(table -> !table.migrationHistory()).map(TestImagesConfiguration.DataTable::name).toList(),
+                database.data().stream().filter(TestImagesConfiguration.DataTable::migrationHistory).map(TestImagesConfiguration.DataTable::name).toList()))
+            .toList();
+        return new ImageManifest(checked.engine(), checked.repository().name(), checked.spec().credentials(), databases);
+    }
+
+    /** The tags that the references hold now, in the order of the references. */
+    private static Set<String> referencedTags(List<TagReference> references)
+    {
+        Set<String> tags = new LinkedHashSet<>();
+        for (TagReference reference : references) {
+            String tag = TagReferences.current(reference);
+            if (tag != null) {
+                tags.add(tag);
+            }
+        }
+        return tags;
+    }
+
+    /** The tag, as the end of a sentence, or nothing when the image has no references. A valid image has one tag: the manifest's. */
+    private static String describe(Set<String> tags)
+    {
+        return tags.isEmpty() ? "" : " (tag " + String.join(", ", tags) + ")";
     }
 
     /** @throws TestImageException with the problems of the configuration */
@@ -147,6 +194,7 @@ public final class TestImageFlow
             strategy.build(context.docker(), checked.workingDirectory(), name, checked.spec().platforms(), context.output());
         }
         context.log().info("Image: " + name);
+        manifest(configuration, checked).write(checked.workingDirectory(), tag);
 
         checkpoint("writing the references");
         List<Path> updated = TagReferences.write(checked.references(), tag);
@@ -273,6 +321,9 @@ public final class TestImageFlow
                     throw new IllegalStateException("The connection " + name + " was not checked");
                 }
                 ConnectionSpec withPassword = withPassword(spec, context.passwords().get(name));
+                if (withPassword instanceof ConnectionSpec.CloudSql cloudSql) {
+                    withPassword = IamUsers.withUser(cloudSql, context.iamIdentity(), context.log()::info);
+                }
                 ClassLoader previous = Thread.currentThread().getContextClassLoader();
                 // The Cloud SQL connector loads its socket factory through the context class loader.
                 Thread.currentThread().setContextClassLoader(context.driverClassLoader());

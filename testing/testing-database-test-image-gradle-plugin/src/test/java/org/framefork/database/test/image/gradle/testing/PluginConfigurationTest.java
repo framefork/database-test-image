@@ -153,7 +153,8 @@ class PluginConfigurationTest
         }
         """;
 
-    static final String NO_WORKING_DIRECTORY = "src/test/docker/shop holds no earlier build; run the build first";
+    static final String NO_WORKING_DIRECTORY = "src/test/docker/shop holds no build yet. Run buildShopTestImage (or buildTestImages) once and commit the directory,"
+        + " except init.d/; until then, this check fails";
 
     @TempDir
     Path dir;

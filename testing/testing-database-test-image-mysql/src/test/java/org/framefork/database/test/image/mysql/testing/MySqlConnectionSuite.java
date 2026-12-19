@@ -48,6 +48,12 @@ abstract class MySqlConnectionSuite
 
     private static final Timeouts SHORT = new Timeouts(Duration.ofSeconds(1), Duration.ofSeconds(1), Duration.ofSeconds(1));
 
+    /**
+     * So that the lock timeout, not the statement timeout, ends a statement that waits for a lock. {@code max_execution_time} also interrupts a SELECT that
+     * waits for a metadata lock, so with equal limits either error may win.
+     */
+    private static final Timeouts LOCK_SHORTER_THAN_STATEMENT = new Timeouts(Duration.ofSeconds(5), Duration.ofSeconds(1), Duration.ofSeconds(1));
+
     private MySQLContainer server;
 
     abstract String image();
@@ -152,13 +158,14 @@ abstract class MySqlConnectionSuite
     @Test
     void aLockHeldByAnotherSessionFailsAfterTheLockTimeout() throws SQLException
     {
-        try (Connection holder = root(); Statement lock = holder.createStatement(); Connection connection = open(SHORT); Statement statement = connection.createStatement()) {
+        try (Connection holder = root(); Statement lock = holder.createStatement(); Connection connection = open(LOCK_SHORTER_THAN_STATEMENT);
+            Statement statement = connection.createStatement()) {
             lock.execute("LOCK TABLES shop.orders WRITE");
             long start = System.nanoTime();
             assertThatThrownBy(() -> statement.executeQuery("SELECT * FROM shop.orders"))
                 .isInstanceOf(SQLException.class)
                 .hasMessageContaining("Lock wait timeout exceeded");
-            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(10));
+            assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(4));
             lock.execute("UNLOCK TABLES");
         }
     }

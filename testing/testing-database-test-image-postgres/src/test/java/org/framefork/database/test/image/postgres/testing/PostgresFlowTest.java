@@ -76,7 +76,8 @@ class PostgresFlowTest
             RunOptions options = RunOptions.of(Map.of("production", PASSWORD), log(log)).withClock(Clock.fixed(Instant.parse("2026-12-18T10:00:00Z"), ZoneOffset.UTC));
 
             assertThat(DatabaseTestImages.validate(configuration, "shop", log(log))).containsExactly(
-                "The working directory " + temp.resolve("image") + " holds no earlier build; run the build first");
+                "The working directory " + temp.resolve("image") + " holds no build yet. Run DatabaseTestImages.build for the image shop once and commit the directory,"
+                    + " except init.d/; until then, this check fails");
 
             BuildResult first = DatabaseTestImages.build(configuration, "shop", false, options);
             images.add(first.image());
@@ -85,6 +86,33 @@ class PostgresFlowTest
             assertThat(Files.readString(reference)).contains("image: " + first.image() + "\n");
             assertThat(first.archivedMigrations()).hasSize(1);
             assertThat(archive.resolve("V202401010000__currencies.sql")).exists();
+            assertThat(Files.readString(temp.resolve("image/database-test-image.json"))).isEqualTo("""
+                {
+                  "formatVersion": 1,
+                  "engine": "postgres",
+                  "image": {
+                    "repository": "registry.example.com/team/shop-postgres",
+                    "tag": "%s"
+                  },
+                  "credentials": {
+                    "user": "test",
+                    "password": "test",
+                    "database": "shop"
+                  },
+                  "databases": [
+                    {
+                      "name": "app",
+                      "schemaName": "app",
+                      "dataTables": [
+                        "currencies"
+                      ],
+                      "historyTables": [
+                        "flyway_schema_history"
+                      ]
+                    }
+                  ]
+                }
+                """.formatted(first.tag()));
             assertThat(DatabaseTestImages.validate(configuration, "shop", log(log))).isEmpty();
             assertThat(log).contains("info: Image: " + first.image());
             assertThat(log).anyMatch(line -> line.startsWith("output: "));
