@@ -351,7 +351,10 @@ abstract class MySqlSchemaScriptSuite
             "Connection source: cannot confirm that the user has the global SELECT privilege. Without it, MySQL does not show what a view reads in a database the user"
                 + " cannot read, so the dependency check cannot find such objects when the image misses them",
             "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers of its tables"
-                + " without an error");
+                + " without an error",
+            "Connection source: SHOW GRANTS lists no TRIGGER privilege on the schema shop for this user, globally, on a matching schema pattern or from an active role."
+                + " MySQL shows a user only the triggers of the tables on which it has the privilege, and says nothing of the others. MySQL showed this user 0 triggers"
+                + " in the whole schema, so the model may lack some. Grant the user the privilege on the schema");
         assertThat(throughRole.warnings).isEmpty();
     }
 

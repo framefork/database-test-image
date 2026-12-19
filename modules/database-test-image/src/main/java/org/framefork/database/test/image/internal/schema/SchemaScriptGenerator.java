@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.framefork.database.test.image.internal.connection.Engine;
@@ -21,6 +22,7 @@ import org.framefork.schema.dump.DependencyLoadMode;
 import org.framefork.schema.dump.Dialect;
 import org.framefork.schema.dump.GeneratedInvisiblePrimaryKeyMode;
 import org.framefork.schema.dump.LoadOptions;
+import org.framefork.schema.dump.LoadWarning;
 import org.framefork.schema.dump.ObjectKind;
 import org.framefork.schema.dump.ObjectName;
 import org.framefork.schema.dump.RenderOptions;
@@ -77,8 +79,10 @@ public final class SchemaScriptGenerator
 
         List<ModelMerger.SourcedModel> models = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        Set<String> warned = new HashSet<>();
         for (ResolvedSelection selection : selections) {
-            models.addAll(load(request.engine(), selection, connection(connections, selection.database()), problems, log));
+            Consumer<LoadWarning> warnings = loadWarnings(selection.database().connection(), log, warned);
+            models.addAll(load(request.engine(), selection, connection(connections, selection.database()), warnings, problems, log));
         }
         if (!problems.isEmpty()) {
             throw new SchemaScriptException(problems);
@@ -242,7 +246,8 @@ public final class SchemaScriptGenerator
      *
      * @param problems receives a line per selected table or view that the load did not return
      */
-    private static List<ModelMerger.SourcedModel> load(Engine engine, ResolvedSelection selection, Connection connection, List<String> problems, BuildLog log)
+    private static List<ModelMerger.SourcedModel> load(Engine engine, ResolvedSelection selection, Connection connection, Consumer<LoadWarning> warnings,
+        List<String> problems, BuildLog log)
     {
         DatabaseSelection database = selection.database();
         String schema = database.schemaName();
@@ -256,7 +261,7 @@ public final class SchemaScriptGenerator
                     // A history table is selected even when the kinds leave out tables.
                     kinds.add(ObjectKind.TABLE);
                 }
-                LoadOptions relations = loadOptions(schema)
+                LoadOptions relations = loadOptions(schema, warnings)
                     .includes(selection.selected().stream().map(relation -> prefix + Pattern.quote(relation.name())).toList())
                     .kinds(kinds)
                     .build();
@@ -274,13 +279,13 @@ public final class SchemaScriptGenerator
 
             Set<ObjectKind> kinds = EnumSet.of(ObjectKind.SCHEMA);
             OTHER_KINDS.stream().filter(database.kinds()::contains).forEach(kinds::add);
-            LoadOptions rest = loadOptions(schema)
+            LoadOptions rest = loadOptions(schema, warnings)
                 .excludes(database.excludes().stream().map(exclude -> prefix + Glob.regex(exclude)).toList())
                 .kinds(kinds)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, rest)));
             if (engine == Engine.POSTGRESQL && database.kinds().contains(ObjectKind.EXTENSION)) {
-                models.addAll(usedExtensions(database, connection, models));
+                models.addAll(usedExtensions(database, connection, warnings, models));
             }
         } catch (SQLException e) {
             throw new SchemaScriptException(database.ref() + ": cannot load the schema: " + loadFailure(e), e);
@@ -296,12 +301,29 @@ public final class SchemaScriptGenerator
      * image would miss. A MySQL table keeps the primary key that the server generated for it, {@code my_row_id}, also when the session hides it: the
      * image's table then has the key as production's has, and the rows of a data table are ordered by it.
      */
-    private static LoadOptions.Builder loadOptions(String schema)
+    private static LoadOptions.Builder loadOptions(String schema, Consumer<LoadWarning> warnings)
     {
         return LoadOptions.builder()
             .schemas(schema)
             .dependencies(DependencyLoadMode.IGNORE)
-            .generatedInvisiblePrimaryKeys(GeneratedInvisiblePrimaryKeyMode.SHOW);
+            .generatedInvisiblePrimaryKeys(GeneratedInvisiblePrimaryKeyMode.SHOW)
+            .warnings(warnings);
+    }
+
+    /**
+     * Sends the warnings of schema-dump's loads to the build log, each with its connection. A warning about the user's privileges repeats in every load of
+     * the connection that meets it, so the log gets each line once.
+     *
+     * @param warned the lines already logged, shared by every load of the build
+     */
+    private static Consumer<LoadWarning> loadWarnings(String connectionName, BuildLog log, Set<String> warned)
+    {
+        return warning -> {
+            String line = "Connection " + connectionName + ": " + warning.message();
+            if (warned.add(line)) {
+                log.warn(line);
+            }
+        };
     }
 
     private static long count(List<DatabaseObject> objects, ObjectKind kind)
@@ -327,7 +349,8 @@ public final class SchemaScriptGenerator
      * The extensions that the loaded objects use and that are installed in a schema the image does not select, each with its schema, which the extension
      * does not create. An exclude that matches the extension's name keeps it out, and the dependency check then names what needs it.
      */
-    private static List<ModelMerger.SourcedModel> usedExtensions(DatabaseSelection database, Connection connection, List<ModelMerger.SourcedModel> loaded)
+    private static List<ModelMerger.SourcedModel> usedExtensions(DatabaseSelection database, Connection connection, Consumer<LoadWarning> warnings,
+        List<ModelMerger.SourcedModel> loaded)
         throws SQLException
     {
         List<DatabaseObject> objects = loaded.stream().flatMap(sourced -> sourced.model().objects().stream()).toList();
@@ -337,7 +360,7 @@ public final class SchemaScriptGenerator
             if (excludes.stream().anyMatch(exclude -> exclude.matches(extension.name()))) {
                 continue;
             }
-            LoadOptions options = loadOptions(extension.schema())
+            LoadOptions options = loadOptions(extension.schema(), warnings)
                 .includes(Pattern.quote(extension.schema()) + "\\." + Pattern.quote(extension.name()))
                 .kinds(ObjectKind.SCHEMA, ObjectKind.EXTENSION)
                 .build();

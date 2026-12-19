@@ -28,7 +28,6 @@ public abstract class TestImageWorkAction implements WorkAction<TestImageWorkPar
         GradleTestImageLog log = new GradleTestImageLog(parameters.getTaskPath().get());
         ClassLoader classLoader = getClass().getClassLoader();
         Workers.withContextClassLoader(classLoader, () -> {
-            GradleTestImageLog.Capture capture = log.capture();
             try {
                 run(parameters, log, classLoader);
             } catch (TestImageException e) {
@@ -38,8 +37,6 @@ public abstract class TestImageWorkAction implements WorkAction<TestImageWorkPar
                 // The module's message says what stays and what was undone, which depends on the stage the run had reached.
                 String stage = e.getMessage();
                 throw new GradleException("The run of " + parameters.getTaskPath().get() + " was cancelled" + (stage == null ? "" : ": " + stage), e);
-            } finally {
-                capture.close();
             }
         });
     }

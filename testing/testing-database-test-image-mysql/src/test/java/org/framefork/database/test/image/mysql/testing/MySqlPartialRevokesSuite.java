@@ -113,7 +113,7 @@ abstract class MySqlPartialRevokesSuite
         Generated generated = generateAs("revoked_reader");
 
         assertThat(generated.scripts().triggers()).contains("items_bi").doesNotContain("orders_bi");
-        assertThat(generated.warnings()).containsExactly(warning("shop"));
+        assertThat(generated.warnings()).containsExactly(warning("shop"), schemaDumpWarning("shop"));
     }
 
     @Test
@@ -122,7 +122,7 @@ abstract class MySqlPartialRevokesSuite
         Generated generated = generateAs("two_role_reader");
 
         assertThat(generated.scripts().triggers()).contains("orders_bi").doesNotContain("items_bi");
-        assertThat(generated.warnings()).containsExactly(warning("a_b"));
+        assertThat(generated.warnings()).containsExactly(warning("a_b"), schemaDumpWarning("a_b"));
     }
 
     @Test
@@ -131,13 +131,21 @@ abstract class MySqlPartialRevokesSuite
         Generated generated = generateAs("pattern_reader");
 
         assertThat(generated.scripts().triggers()).isNull();
-        assertThat(generated.warnings()).containsExactly(warning("shop"), warning("a_b"));
+        assertThat(generated.warnings()).containsExactly(warning("shop"), warning("a_b"), schemaDumpWarning("shop"), schemaDumpWarning("a_b"));
     }
 
     private static String warning(String database)
     {
         return "Connection source: cannot confirm that the user has the TRIGGER privilege on the database " + database + ". Without it, MySQL leaves out the"
             + " triggers of its tables without an error";
+    }
+
+    /** schema-dump's own warning for a database whose triggers MySQL hides from the user, every one of them. */
+    private static String schemaDumpWarning(String database)
+    {
+        return "Connection source: SHOW GRANTS lists no TRIGGER privilege on the schema " + database + " for this user, globally, on a matching schema pattern or from"
+            + " an active role. MySQL shows a user only the triggers of the tables on which it has the privilege, and says nothing of the others. MySQL showed this"
+            + " user 0 triggers in the whole schema, so the model may lack some. Grant the user the privilege on the schema";
     }
 
     private record Generated(SchemaScripts scripts, List<String> warnings)
