@@ -32,6 +32,7 @@ import org.framefork.schema.dump.SchemaModel;
 import org.framefork.schema.dump.SchemaRenderException;
 import org.framefork.schema.dump.SchemaRenderer;
 import org.framefork.schema.dump.Trigger;
+import org.framefork.schema.dump.UnreadableDefinitionsException;
 
 /**
  * Reads the selected objects of every database of an image and writes them as two scripts: the schema, and the triggers that load after the data rows.
@@ -331,17 +332,21 @@ public final class SchemaScriptGenerator
     }
 
     /**
-     * The message of a failed load. schema-dump advises its own option for definitions the user may not read, which this library does not offer, so that
-     * advice is replaced with the ways out that the configuration has.
+     * The message of a failed load. For definitions the user may not read, schema-dump advises its own option, which this library does not offer, so the
+     * message names the ways out that the configuration has.
      */
     static String loadFailure(SQLException e)
     {
-        String message = String.valueOf(e.getMessage());
-        int advice = message.indexOf(". Grant the user the privileges in parentheses");
-        if (advice < 0 || !message.contains("unreadable definitions mode")) {
-            return message;
+        if (!(e instanceof UnreadableDefinitionsException unreadable) || unreadable.unreadableDefinitions().isEmpty()) {
+            return String.valueOf(e.getMessage());
         }
-        return message.substring(0, advice) + ". Grant the user the privileges in parentheses, or leave the objects out of the image with the excludes or the kinds";
+        List<String> objects = new ArrayList<>();
+        for (UnreadableDefinitionsException.UnreadableDefinition definition : unreadable.unreadableDefinitions()) {
+            List<String> privileges = definition.missingPrivileges();
+            objects.add("the " + SelectionResolver.kindName(definition.kind()) + " " + definition.name() + (privileges.isEmpty() ? "" : " (" + String.join(", ", privileges) + ")"));
+        }
+        return "MySQL does not show this user the definitions of " + String.join(", ", objects) + ". Grant the user the privileges in parentheses, or leave the"
+            + " objects out of the image with the excludes or the kinds";
     }
 
     /**
