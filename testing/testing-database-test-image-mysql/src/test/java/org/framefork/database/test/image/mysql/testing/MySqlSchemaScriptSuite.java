@@ -300,6 +300,26 @@ abstract class MySqlSchemaScriptSuite
         }
     }
 
+    /** The rows of a data table are ordered by the primary key that MySQL generated, so the image keeps it even from a session that hides it. */
+    @Test
+    void keepsAGeneratedInvisiblePrimaryKeyThatTheSessionHides() throws SQLException
+    {
+        try (Connection root = root(); Statement statement = root.createStatement()) {
+            statement.execute("CREATE DATABASE gipk");
+            statement.execute("SET SESSION sql_generate_invisible_primary_key = ON");
+            statement.execute("CREATE TABLE gipk.notes (note varchar(20))");
+        }
+        DatabaseSelection gipk = new DatabaseSelection("source", "gipk", List.of("notes"), List.of(), EnumSet.of(ObjectKind.TABLE), List.of());
+        try (Connection connection = open("root", ROOT_PASSWORD)) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET SESSION show_gipk_in_create_table_and_information_schema = OFF");
+            }
+            SchemaScripts scripts = SchemaScriptGenerator.generate(request(Definers.KEEP, gipk), Map.of("source", connection), new CollectingLog());
+
+            assertThat(scripts.schema()).contains("`my_row_id` bigint unsigned NOT NULL AUTO_INCREMENT", "PRIMARY KEY (`my_row_id`)");
+        }
+    }
+
     @Test
     void theKindsDecideAboutEventsAndTriggers() throws SQLException
     {

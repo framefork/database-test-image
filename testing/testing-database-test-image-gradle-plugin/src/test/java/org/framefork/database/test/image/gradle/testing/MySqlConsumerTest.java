@@ -99,7 +99,7 @@ class MySqlConsumerTest
 
             assertThat(result.task(":buildShopTestImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
             String tag = tag(build);
-            assertThat(result.getOutput()).contains("[:buildShopTestImage] Image: " + REPOSITORY + ":" + tag, "Cannot confirm that this user has the")
+            assertThat(result.getOutput()).contains("[:buildShopTestImage] Image: " + REPOSITORY + ":" + tag, "SHOW GRANTS lists no TRIGGER privilege on the schema shop")
                 .doesNotContain(READER_PASSWORD, ROOT_PASSWORD);
             assertThat(Docker.run("image", "inspect", "--format", "{{.Id}}", REPOSITORY + ":" + tag).exitCode()).isZero();
             assertThat(migrations(build, "migration")).containsExactly("V202403010000__trigger.sql");

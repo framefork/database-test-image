@@ -67,6 +67,6 @@ final class Models
 
     static Reference uses(ObjectKind kind, String schema, String name)
     {
-        return new Reference(kind, name(schema, name), List.of(), kind == ObjectKind.FUNCTION ? Reference.Reason.ROUTINE_USAGE : Reference.Reason.VIEW_USAGE);
+        return new Reference(kind, name(schema, name), List.of(), kind == ObjectKind.FUNCTION ? Reference.Reason.ROUTINE_USAGE : Reference.Reason.RELATION_USAGE);
     }
 }

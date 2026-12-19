@@ -19,6 +19,7 @@ import org.framefork.database.test.image.internal.connection.Engine;
 import org.framefork.schema.dump.DatabaseObject;
 import org.framefork.schema.dump.DependencyLoadMode;
 import org.framefork.schema.dump.Dialect;
+import org.framefork.schema.dump.GeneratedInvisiblePrimaryKeyMode;
 import org.framefork.schema.dump.LoadOptions;
 import org.framefork.schema.dump.ObjectKind;
 import org.framefork.schema.dump.ObjectName;
@@ -255,11 +256,9 @@ public final class SchemaScriptGenerator
                     // A history table is selected even when the kinds leave out tables.
                     kinds.add(ObjectKind.TABLE);
                 }
-                LoadOptions relations = LoadOptions.builder()
-                    .schemas(schema)
+                LoadOptions relations = loadOptions(schema)
                     .includes(selection.selected().stream().map(relation -> prefix + Pattern.quote(relation.name())).toList())
                     .kinds(kinds)
-                    .dependencies(DependencyLoadMode.IGNORE)
                     .build();
                 SchemaModel model = withoutExcludedTriggers(SchemaLoader.load(connection, relations), database, log);
                 Set<String> loaded = new HashSet<>();
@@ -275,11 +274,9 @@ public final class SchemaScriptGenerator
 
             Set<ObjectKind> kinds = EnumSet.of(ObjectKind.SCHEMA);
             OTHER_KINDS.stream().filter(database.kinds()::contains).forEach(kinds::add);
-            LoadOptions rest = LoadOptions.builder()
-                .schemas(schema)
+            LoadOptions rest = loadOptions(schema)
                 .excludes(database.excludes().stream().map(exclude -> prefix + Glob.regex(exclude)).toList())
                 .kinds(kinds)
-                .dependencies(DependencyLoadMode.IGNORE)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, rest)));
             if (engine == Engine.POSTGRESQL && database.kinds().contains(ObjectKind.EXTENSION)) {
@@ -292,6 +289,19 @@ public final class SchemaScriptGenerator
         log.info(database.ref() + ": " + count(objects, ObjectKind.FUNCTION) + " functions, " + count(objects, ObjectKind.PROCEDURE) + " procedures, "
             + count(objects, ObjectKind.TRIGGER) + " triggers");
         return models;
+    }
+
+    /**
+     * The options that every load shares. The loads leave out the objects that the selected ones need, and {@link DependencyCheck} reports those the
+     * image would miss. A MySQL table keeps the primary key that the server generated for it, {@code my_row_id}, also when the session hides it: the
+     * image's table then has the key as production's has, and the rows of a data table are ordered by it.
+     */
+    private static LoadOptions.Builder loadOptions(String schema)
+    {
+        return LoadOptions.builder()
+            .schemas(schema)
+            .dependencies(DependencyLoadMode.IGNORE)
+            .generatedInvisiblePrimaryKeys(GeneratedInvisiblePrimaryKeyMode.SHOW);
     }
 
     private static long count(List<DatabaseObject> objects, ObjectKind kind)
@@ -327,11 +337,9 @@ public final class SchemaScriptGenerator
             if (excludes.stream().anyMatch(exclude -> exclude.matches(extension.name()))) {
                 continue;
             }
-            LoadOptions options = LoadOptions.builder()
-                .schemas(extension.schema())
+            LoadOptions options = loadOptions(extension.schema())
                 .includes(Pattern.quote(extension.schema()) + "\\." + Pattern.quote(extension.name()))
                 .kinds(ObjectKind.SCHEMA, ObjectKind.EXTENSION)
-                .dependencies(DependencyLoadMode.IGNORE)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, options)));
         }
