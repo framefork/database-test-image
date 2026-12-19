@@ -111,7 +111,7 @@ abstract class MySqlImageBuildSuite
             .isInstanceOf(ImageException.class)
             .hasMessageContaining("failed with exit code 1")
             .hasMessageContaining("ERROR 1064 (42000) at line 1")
-            .hasMessageContaining("the init scripts failed, see the log above");
+            .hasMessageContaining("a script in the init.d directory probably failed, read the build output printed before this message");
     }
 
     private void assertTheImageHoldsTheDatabase(MySQLContainer container) throws SQLException

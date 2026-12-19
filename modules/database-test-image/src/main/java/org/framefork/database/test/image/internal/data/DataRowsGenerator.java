@@ -259,7 +259,7 @@ public final class DataRowsGenerator
             }
             if (estimate != null && estimate > DataTable.MAX_ESTIMATED_ROWS) {
                 problems.add(table.ref() + ": the data table " + table.data().name() + " has about " + estimate + " rows, more than " + DataTable.MAX_ESTIMATED_ROWS
-                    + ". Copy a smaller table, or seed it in the tests");
+                    + ". The estimate covers the whole table, so where and maxRows do not lower it. Pick a table under the limit, or insert these rows in the test setup");
             }
         }
     }

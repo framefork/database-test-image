@@ -115,7 +115,7 @@ abstract class PostgresImageBuildSuite
             .isInstanceOf(ImageException.class)
             .hasMessageContaining("failed with exit code 1")
             .hasMessageContaining("ERROR:  syntax error at or near \";\"")
-            .hasMessageContaining("the init scripts failed, see the log above");
+            .hasMessageContaining("a script in the init.d directory probably failed, read the build output printed before this message");
     }
 
     private void assertTheImageHoldsTheDatabase(PostgreSQLContainer container) throws SQLException

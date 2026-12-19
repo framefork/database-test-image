@@ -232,7 +232,7 @@ abstract class MySqlDataRowsSuite
             assertThatThrownBy(() -> DataRowsGenerator.generate(Engine.MYSQL, List.of(shop), scripts, Map.of("source", connection), new CollectingLog()))
                 .isInstanceOf(DataRowsException.class)
                 .hasMessageStartingWith("source.shop: the data table huge has about ")
-                .hasMessageEndingWith(" rows, more than 100000. Copy a smaller table, or seed it in the tests")
+                .hasMessageEndingWith(" rows, more than 100000. The estimate covers the whole table, so where and maxRows do not lower it. Pick a table under the limit, or insert these rows in the test setup")
                 .hasMessageNotContaining("countries");
         }
     }

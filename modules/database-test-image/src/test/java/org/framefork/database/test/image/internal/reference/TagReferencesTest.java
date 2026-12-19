@@ -198,7 +198,7 @@ class TagReferencesTest
 
         assertThat(TagReferences.check(List.of(new Regex(file, "^image: a(:\\S+)?$"), new Regex(file, "^image: a(\\S*)$"), new Constant(file, "TAG"))))
             .containsExactly(
-                file + ": regex ^image: a(:\\S+)?$: the capture group takes no part in the match; make the group non-optional",
+                file + ": regex ^image: a(:\\S+)?$: the capture group takes no part in the match; change the regex so the capture group always matches",
                 file + ": regex ^image: a(\\S*)$: the capture group matches an empty text; write any value there, the next build replaces it",
                 file + ": constant TAG: the capture group matches an empty text; write any value there, the next build replaces it");
     }
