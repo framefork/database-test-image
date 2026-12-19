@@ -247,6 +247,8 @@ When a selected object depends on one that the image does not hold, the build fa
 
 On MySQL, a foreign key to a table that the image does not hold is a warning: the image builds, but an insert with a value in that column fails. On PostgreSQL, such a key fails the build.
 
+On MySQL, a table keeps the primary key that the server generated for it, the invisible column `my_row_id`, even when `show_gipk_in_create_table_and_information_schema` hides it from the plugin's session.
+
 ### Data tables
 
 A data table copies production rows into the image: reference data such as currencies or countries.

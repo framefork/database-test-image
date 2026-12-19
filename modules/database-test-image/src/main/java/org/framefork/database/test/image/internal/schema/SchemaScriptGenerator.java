@@ -13,13 +13,16 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import org.framefork.database.test.image.internal.connection.Engine;
 import org.framefork.schema.dump.DatabaseObject;
 import org.framefork.schema.dump.DependencyLoadMode;
 import org.framefork.schema.dump.Dialect;
+import org.framefork.schema.dump.GeneratedInvisiblePrimaryKeyMode;
 import org.framefork.schema.dump.LoadOptions;
+import org.framefork.schema.dump.LoadWarning;
 import org.framefork.schema.dump.ObjectKind;
 import org.framefork.schema.dump.ObjectName;
 import org.framefork.schema.dump.RenderOptions;
@@ -29,6 +32,7 @@ import org.framefork.schema.dump.SchemaModel;
 import org.framefork.schema.dump.SchemaRenderException;
 import org.framefork.schema.dump.SchemaRenderer;
 import org.framefork.schema.dump.Trigger;
+import org.framefork.schema.dump.UnreadableDefinitionsException;
 
 /**
  * Reads the selected objects of every database of an image and writes them as two scripts: the schema, and the triggers that load after the data rows.
@@ -76,8 +80,10 @@ public final class SchemaScriptGenerator
 
         List<ModelMerger.SourcedModel> models = new ArrayList<>();
         List<String> problems = new ArrayList<>();
+        Set<String> warned = new HashSet<>();
         for (ResolvedSelection selection : selections) {
-            models.addAll(load(request.engine(), selection, connection(connections, selection.database()), problems, log));
+            Consumer<LoadWarning> warnings = loadWarnings(selection.database().connection(), log, warned);
+            models.addAll(load(request.engine(), selection, connection(connections, selection.database()), warnings, problems, log));
         }
         if (!problems.isEmpty()) {
             throw new SchemaScriptException(problems);
@@ -85,7 +91,6 @@ public final class SchemaScriptGenerator
         SchemaModel model = ModelMerger.merge(dialect, models);
         if (!mysql) {
             PostgresScripts.collationWarnings(model).forEach(log::warn);
-            model = PostgresScripts.withBorrowedSequences(model);
         }
 
         DependencyCheck.Report report = DependencyCheck.check(model);
@@ -241,7 +246,8 @@ public final class SchemaScriptGenerator
      *
      * @param problems receives a line per selected table or view that the load did not return
      */
-    private static List<ModelMerger.SourcedModel> load(Engine engine, ResolvedSelection selection, Connection connection, List<String> problems, BuildLog log)
+    private static List<ModelMerger.SourcedModel> load(Engine engine, ResolvedSelection selection, Connection connection, Consumer<LoadWarning> warnings,
+        List<String> problems, BuildLog log)
     {
         DatabaseSelection database = selection.database();
         String schema = database.schemaName();
@@ -255,11 +261,9 @@ public final class SchemaScriptGenerator
                     // A history table is selected even when the kinds leave out tables.
                     kinds.add(ObjectKind.TABLE);
                 }
-                LoadOptions relations = LoadOptions.builder()
-                    .schemas(schema)
+                LoadOptions relations = loadOptions(schema, warnings)
                     .includes(selection.selected().stream().map(relation -> prefix + Pattern.quote(relation.name())).toList())
                     .kinds(kinds)
-                    .dependencies(DependencyLoadMode.IGNORE)
                     .build();
                 SchemaModel model = withoutExcludedTriggers(SchemaLoader.load(connection, relations), database, log);
                 Set<String> loaded = new HashSet<>();
@@ -275,15 +279,13 @@ public final class SchemaScriptGenerator
 
             Set<ObjectKind> kinds = EnumSet.of(ObjectKind.SCHEMA);
             OTHER_KINDS.stream().filter(database.kinds()::contains).forEach(kinds::add);
-            LoadOptions rest = LoadOptions.builder()
-                .schemas(schema)
+            LoadOptions rest = loadOptions(schema, warnings)
                 .excludes(database.excludes().stream().map(exclude -> prefix + Glob.regex(exclude)).toList())
                 .kinds(kinds)
-                .dependencies(DependencyLoadMode.IGNORE)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, rest)));
             if (engine == Engine.POSTGRESQL && database.kinds().contains(ObjectKind.EXTENSION)) {
-                models.addAll(usedExtensions(database, connection, models));
+                models.addAll(usedExtensions(database, connection, warnings, models));
             }
         } catch (SQLException e) {
             throw new SchemaScriptException(database.ref() + ": cannot load the schema: " + loadFailure(e), e);
@@ -294,30 +296,65 @@ public final class SchemaScriptGenerator
         return models;
     }
 
+    /**
+     * The options that every load shares. The loads leave out the objects that the selected ones need, and {@link DependencyCheck} reports those the
+     * image would miss. A MySQL table keeps the primary key that the server generated for it, {@code my_row_id}, also when the session hides it: the
+     * image's table then has the key as production's has, and the rows of a data table are ordered by it.
+     */
+    private static LoadOptions.Builder loadOptions(String schema, Consumer<LoadWarning> warnings)
+    {
+        return LoadOptions.builder()
+            .schemas(schema)
+            .dependencies(DependencyLoadMode.IGNORE)
+            .generatedInvisiblePrimaryKeys(GeneratedInvisiblePrimaryKeyMode.SHOW)
+            .warnings(warnings);
+    }
+
+    /**
+     * Sends the warnings of schema-dump's loads to the build log, each with its connection. A warning about the user's privileges repeats in every load of
+     * the connection that meets it, so the log gets each line once.
+     *
+     * @param warned the lines already logged, shared by every load of the build
+     */
+    private static Consumer<LoadWarning> loadWarnings(String connectionName, BuildLog log, Set<String> warned)
+    {
+        return warning -> {
+            String line = "Connection " + connectionName + ": " + warning.message();
+            if (warned.add(line)) {
+                log.warn(line);
+            }
+        };
+    }
+
     private static long count(List<DatabaseObject> objects, ObjectKind kind)
     {
         return objects.stream().filter(object -> object.kind() == kind).count();
     }
 
     /**
-     * The message of a failed load. schema-dump advises its own option for definitions the user may not read, which this library does not offer, so that
-     * advice is replaced with the ways out that the configuration has.
+     * The message of a failed load. For definitions the user may not read, schema-dump advises its own option, which this library does not offer, so the
+     * message names the ways out that the configuration has.
      */
     static String loadFailure(SQLException e)
     {
-        String message = String.valueOf(e.getMessage());
-        int advice = message.indexOf(". Grant the user the privileges in parentheses");
-        if (advice < 0 || !message.contains("unreadable definitions mode")) {
-            return message;
+        if (!(e instanceof UnreadableDefinitionsException unreadable) || unreadable.unreadableDefinitions().isEmpty()) {
+            return String.valueOf(e.getMessage());
         }
-        return message.substring(0, advice) + ". Grant the user the privileges in parentheses, or leave the objects out of the image with the excludes or the kinds";
+        List<String> objects = new ArrayList<>();
+        for (UnreadableDefinitionsException.UnreadableDefinition definition : unreadable.unreadableDefinitions()) {
+            List<String> privileges = definition.missingPrivileges();
+            objects.add("the " + SelectionResolver.kindName(definition.kind()) + " " + definition.name() + (privileges.isEmpty() ? "" : " (" + String.join(", ", privileges) + ")"));
+        }
+        return "MySQL does not show this user the definitions of " + String.join(", ", objects) + ". Grant the user the privileges in parentheses, or leave the"
+            + " objects out of the image with the excludes or the kinds";
     }
 
     /**
      * The extensions that the loaded objects use and that are installed in a schema the image does not select, each with its schema, which the extension
      * does not create. An exclude that matches the extension's name keeps it out, and the dependency check then names what needs it.
      */
-    private static List<ModelMerger.SourcedModel> usedExtensions(DatabaseSelection database, Connection connection, List<ModelMerger.SourcedModel> loaded)
+    private static List<ModelMerger.SourcedModel> usedExtensions(DatabaseSelection database, Connection connection, Consumer<LoadWarning> warnings,
+        List<ModelMerger.SourcedModel> loaded)
         throws SQLException
     {
         List<DatabaseObject> objects = loaded.stream().flatMap(sourced -> sourced.model().objects().stream()).toList();
@@ -327,11 +364,9 @@ public final class SchemaScriptGenerator
             if (excludes.stream().anyMatch(exclude -> exclude.matches(extension.name()))) {
                 continue;
             }
-            LoadOptions options = LoadOptions.builder()
-                .schemas(extension.schema())
+            LoadOptions options = loadOptions(extension.schema(), warnings)
                 .includes(Pattern.quote(extension.schema()) + "\\." + Pattern.quote(extension.name()))
                 .kinds(ObjectKind.SCHEMA, ObjectKind.EXTENSION)
-                .dependencies(DependencyLoadMode.IGNORE)
                 .build();
             models.add(new ModelMerger.SourcedModel(database.ref(), SchemaLoader.load(connection, options)));
         }

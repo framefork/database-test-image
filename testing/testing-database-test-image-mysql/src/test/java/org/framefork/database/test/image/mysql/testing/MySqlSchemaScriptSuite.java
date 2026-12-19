@@ -300,6 +300,26 @@ abstract class MySqlSchemaScriptSuite
         }
     }
 
+    /** The rows of a data table are ordered by the primary key that MySQL generated, so the image keeps it even from a session that hides it. */
+    @Test
+    void keepsAGeneratedInvisiblePrimaryKeyThatTheSessionHides() throws SQLException
+    {
+        try (Connection root = root(); Statement statement = root.createStatement()) {
+            statement.execute("CREATE DATABASE gipk");
+            statement.execute("SET SESSION sql_generate_invisible_primary_key = ON");
+            statement.execute("CREATE TABLE gipk.notes (note varchar(20))");
+        }
+        DatabaseSelection gipk = new DatabaseSelection("source", "gipk", List.of("notes"), List.of(), EnumSet.of(ObjectKind.TABLE), List.of());
+        try (Connection connection = open("root", ROOT_PASSWORD)) {
+            try (Statement statement = connection.createStatement()) {
+                statement.execute("SET SESSION show_gipk_in_create_table_and_information_schema = OFF");
+            }
+            SchemaScripts scripts = SchemaScriptGenerator.generate(request(Definers.KEEP, gipk), Map.of("source", connection), new CollectingLog());
+
+            assertThat(scripts.schema()).contains("`my_row_id` bigint unsigned NOT NULL AUTO_INCREMENT", "PRIMARY KEY (`my_row_id`)");
+        }
+    }
+
     @Test
     void theKindsDecideAboutEventsAndTriggers() throws SQLException
     {
@@ -314,7 +334,7 @@ abstract class MySqlSchemaScriptSuite
     }
 
     @Test
-    void warnsWhenTheUserMayNotSeeTriggersOrOtherDatabases() throws SQLException
+    void warnsWhenTheUserMayNotSeeTriggers() throws SQLException
     {
         // Without routines, which this user may not read.
         DatabaseSelection shop = new DatabaseSelection("source", "shop", List.of("audit_log"), List.of(), EnumSet.of(ObjectKind.TABLE, ObjectKind.TRIGGER), List.of());
@@ -327,11 +347,7 @@ abstract class MySqlSchemaScriptSuite
             SchemaScriptGenerator.generate(request(Definers.KEEP, shop), Map.of("source", connection), throughRole);
         }
 
-        assertThat(restricted.warnings).containsExactly(
-            "Connection source: cannot confirm that the user has the global SELECT privilege. Without it, MySQL does not show what a view reads in a database the user"
-                + " cannot read, so the dependency check cannot find such objects when the image misses them",
-            "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers of its tables"
-                + " without an error");
+        assertThat(restricted.warnings).containsExactly(hiddenTriggersWarning("shop"));
         assertThat(throughRole.warnings).isEmpty();
     }
 
@@ -342,8 +358,7 @@ abstract class MySqlSchemaScriptSuite
     @Test
     void onlyTheFirstMatchingDatabaseGrantCounts() throws SQLException
     {
-        String warning = "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers"
-            + " of its tables without an error";
+        String warning = hiddenTriggersWarning("shop");
         for (String user : List.of("exact_reader", "nested_pattern_reader")) {
             Generated generated = generateAs(user);
 
@@ -367,8 +382,15 @@ abstract class MySqlSchemaScriptSuite
         }
 
         assertThat(scripts.triggers()).isNull();
-        assertThat(log.warnings).contains("Connection source: cannot confirm that the user has the TRIGGER privilege on the database my_db. Without it, MySQL leaves"
-            + " out the triggers of its tables without an error");
+        assertThat(log.warnings).contains(hiddenTriggersWarning("my_db"));
+    }
+
+    /** schema-dump's warning for a database whose triggers MySQL hides from the user, every one of them. */
+    private static String hiddenTriggersWarning(String database)
+    {
+        return "Connection source: SHOW GRANTS lists no TRIGGER privilege on the schema " + database + " for this user, globally, on a matching schema pattern or from"
+            + " an active role. MySQL shows a user only the triggers of the tables on which it has the privilege, and says nothing of the others. MySQL showed this"
+            + " user 0 triggers in the whole schema, so the model may lack some. Grant the user the privilege on the schema";
     }
 
     private record Generated(SchemaScripts scripts, List<String> warnings)
