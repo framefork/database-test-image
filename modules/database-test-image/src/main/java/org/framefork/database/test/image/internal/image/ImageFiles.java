@@ -283,7 +283,7 @@ final class ImageFiles
             tries=0
             until %s; do
                 if ! kill -0 "$server" 2>/dev/null; then
-                    echo "database-test-image: the server stopped before it answered; the init scripts failed, see the log above" >&2
+                    echo "database-test-image: the server stopped before it answered; a script in the init.d directory probably failed, read the build output printed before this message" >&2
                     exit 1
                 fi
                 tries=$((tries + 1))

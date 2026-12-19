@@ -230,7 +230,7 @@ public final class TagReferences
             if (count != 1) {
                 plan.problems.add(reference.describe() + ": matches " + count + " times, it must match exactly once");
             } else if (start == -1) {
-                plan.problems.add(reference.describe() + ": the capture group takes no part in the match; make the group non-optional");
+                plan.problems.add(reference.describe() + ": the capture group takes no part in the match; change the regex so the capture group always matches");
             } else if (start == end) {
                 plan.problems.add(reference.describe() + ": the capture group matches an empty text; write any value there, the next build replaces it");
             } else if (content.substring(start, end).contains("\n") || content.substring(start, end).contains("\r")) {
