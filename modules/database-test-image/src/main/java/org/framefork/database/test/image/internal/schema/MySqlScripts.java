@@ -21,7 +21,7 @@ import org.framefork.schema.dump.SchemaModel;
 import org.framefork.schema.dump.Trigger;
 import org.framefork.schema.dump.View;
 
-/** What a MySQL image needs beyond the shared steps: the catalog query, the render options, the accounts and grants, and the privilege warnings. */
+/** What a MySQL image needs beyond the shared steps: the catalog query, the render options, the accounts and grants, and the privilege check. */
 final class MySqlScripts
 {
 
@@ -152,15 +152,10 @@ final class MySqlScripts
     }
 
     /**
-     * Checks the privileges that make MySQL show everything without an error.
-     *
-     * <ul>
-     *   <li>Without {@code SHOW_ROUTINE} or the global {@code SELECT}, MySQL hides the functions and procedures, or shows them without a definition, so the
-     *       image would lack them. That is a problem when the kinds of a database hold FUNCTION or PROCEDURE.</li>
-     *   <li>Without the global {@code SELECT}, a view loses its edges to the databases the user cannot read: a warning.</li>
-     *   <li>A partial revoke takes a global privilege away on one database, so it counts there as missing.</li>
-     *   <li>Without {@code TRIGGER} on a database whose triggers the image copies, MySQL leaves the triggers out: a warning.</li>
-     * </ul>
+     * Without {@code SHOW_ROUTINE} or the global {@code SELECT}, MySQL hides the functions and procedures, or shows them without a definition, so the image
+     * would lack them. That is a problem when the kinds of a database hold FUNCTION or PROCEDURE. schema-dump only warns about it, as it does about the
+     * missing {@code TRIGGER}, {@code EVENT} and global {@code SELECT} privileges, which the build log shows. A partial revoke of {@code SELECT} on a
+     * database takes the global one away there, so it hides the routines of that database only.
      */
     static PrivilegeCheck privileges(Connection connection, String connectionName, List<DatabaseSelection> databases)
     {
@@ -170,10 +165,10 @@ final class MySqlScripts
                 grants.add(rs.getString(1));
             }
         } catch (SQLException e) {
-            return new PrivilegeCheck(List.of(), List.of("Connection " + connectionName + ": cannot read the privileges of the user, so missing routines, triggers and"
-                + " dependencies may go unnoticed: " + e.getMessage()));
+            return new PrivilegeCheck(List.of(), List.of("Connection " + connectionName + ": cannot read the privileges of the user, so missing functions and procedures"
+                + " may go unnoticed: " + e.getMessage()));
         }
-        MySqlGrants parsed = MySqlGrants.parse(grants, partialRevokes(connection));
+        MySqlGrants parsed = MySqlGrants.parse(grants);
         List<String> problems = new ArrayList<>();
         List<String> withRoutines = databases.stream()
             .filter(database -> database.kinds().contains(ObjectKind.FUNCTION) || database.kinds().contains(ObjectKind.PROCEDURE))
@@ -185,27 +180,6 @@ final class MySqlScripts
                 + " functions and procedures of " + String.join(", ", withRoutines) + " and the image would lack them. Grant the user SHOW_ROUTINE, or leave"
                 + " FUNCTION and PROCEDURE out of the kinds");
         }
-        List<String> warnings = new ArrayList<>();
-        if (!parsed.hasGlobal("SELECT")) {
-            warnings.add("Connection " + connectionName + ": cannot confirm that the user has the global SELECT privilege. Without it, MySQL does not show what a view"
-                + " reads in a database the user cannot read, so the dependency check cannot find such objects when the image misses them");
-        }
-        for (DatabaseSelection database : databases) {
-            if (database.kinds().contains(ObjectKind.TRIGGER) && !parsed.hasOn("TRIGGER", database.schemaName())) {
-                warnings.add("Connection " + connectionName + ": cannot confirm that the user has the TRIGGER privilege on the database " + database.schemaName()
-                    + ". Without it, MySQL leaves out the triggers of its tables without an error");
-            }
-        }
-        return new PrivilegeCheck(problems, warnings);
-    }
-
-    /** The server's {@code partial_revokes}, or on when it cannot be read, because then a grant's database name never matches more than itself. */
-    private static boolean partialRevokes(Connection connection)
-    {
-        try (Statement statement = connection.createStatement(); ResultSet rs = statement.executeQuery("SELECT @@global.partial_revokes")) {
-            return !rs.next() || rs.getInt(1) != 0;
-        } catch (SQLException e) {
-            return true;
-        }
+        return new PrivilegeCheck(problems, List.of());
     }
 }

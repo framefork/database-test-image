@@ -334,7 +334,7 @@ abstract class MySqlSchemaScriptSuite
     }
 
     @Test
-    void warnsWhenTheUserMayNotSeeTriggersOrOtherDatabases() throws SQLException
+    void warnsWhenTheUserMayNotSeeTriggers() throws SQLException
     {
         // Without routines, which this user may not read.
         DatabaseSelection shop = new DatabaseSelection("source", "shop", List.of("audit_log"), List.of(), EnumSet.of(ObjectKind.TABLE, ObjectKind.TRIGGER), List.of());
@@ -347,14 +347,7 @@ abstract class MySqlSchemaScriptSuite
             SchemaScriptGenerator.generate(request(Definers.KEEP, shop), Map.of("source", connection), throughRole);
         }
 
-        assertThat(restricted.warnings).containsExactly(
-            "Connection source: cannot confirm that the user has the global SELECT privilege. Without it, MySQL does not show what a view reads in a database the user"
-                + " cannot read, so the dependency check cannot find such objects when the image misses them",
-            "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers of its tables"
-                + " without an error",
-            "Connection source: SHOW GRANTS lists no TRIGGER privilege on the schema shop for this user, globally, on a matching schema pattern or from an active role."
-                + " MySQL shows a user only the triggers of the tables on which it has the privilege, and says nothing of the others. MySQL showed this user 0 triggers"
-                + " in the whole schema, so the model may lack some. Grant the user the privilege on the schema");
+        assertThat(restricted.warnings).containsExactly(hiddenTriggersWarning("shop"));
         assertThat(throughRole.warnings).isEmpty();
     }
 
@@ -365,8 +358,7 @@ abstract class MySqlSchemaScriptSuite
     @Test
     void onlyTheFirstMatchingDatabaseGrantCounts() throws SQLException
     {
-        String warning = "Connection source: cannot confirm that the user has the TRIGGER privilege on the database shop. Without it, MySQL leaves out the triggers"
-            + " of its tables without an error";
+        String warning = hiddenTriggersWarning("shop");
         for (String user : List.of("exact_reader", "nested_pattern_reader")) {
             Generated generated = generateAs(user);
 
@@ -390,8 +382,15 @@ abstract class MySqlSchemaScriptSuite
         }
 
         assertThat(scripts.triggers()).isNull();
-        assertThat(log.warnings).contains("Connection source: cannot confirm that the user has the TRIGGER privilege on the database my_db. Without it, MySQL leaves"
-            + " out the triggers of its tables without an error");
+        assertThat(log.warnings).contains(hiddenTriggersWarning("my_db"));
+    }
+
+    /** schema-dump's warning for a database whose triggers MySQL hides from the user, every one of them. */
+    private static String hiddenTriggersWarning(String database)
+    {
+        return "Connection source: SHOW GRANTS lists no TRIGGER privilege on the schema " + database + " for this user, globally, on a matching schema pattern or from"
+            + " an active role. MySQL shows a user only the triggers of the tables on which it has the privilege, and says nothing of the others. MySQL showed this"
+            + " user 0 triggers in the whole schema, so the model may lack some. Grant the user the privilege on the schema";
     }
 
     private record Generated(SchemaScripts scripts, List<String> warnings)
