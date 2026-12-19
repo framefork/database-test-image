@@ -90,7 +90,6 @@ public final class SchemaScriptGenerator
         SchemaModel model = ModelMerger.merge(dialect, models);
         if (!mysql) {
             PostgresScripts.collationWarnings(model).forEach(log::warn);
-            model = PostgresScripts.withBorrowedSequences(model);
         }
 
         DependencyCheck.Report report = DependencyCheck.check(model);

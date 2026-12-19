@@ -20,14 +20,12 @@ import org.framefork.schema.dump.ObjectName;
 import org.framefork.schema.dump.Reference;
 import org.framefork.schema.dump.RenderOptions;
 import org.framefork.schema.dump.SchemaModel;
-import org.framefork.schema.dump.Sequence;
 import org.framefork.schema.dump.Table;
-import org.framefork.schema.dump.View;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What a PostgreSQL image needs beyond the shared steps: the catalog queries, the partitions of selected tables, the extensions that selected objects
- * use, the sequences that a selected table borrows from a table outside the image, and the warnings about collations that the image does not create.
+ * use, and the warnings about collations that the image does not create.
  */
 final class PostgresScripts
 {
@@ -127,30 +125,6 @@ final class PostgresScripts
             }
         }
         return missing;
-    }
-
-    /**
-     * The model with every sequence that a table outside the model names as its serial sequence rebuilt as a free sequence. The renderer leaves such a
-     * sequence out of the file, as it goes with its column, while a selected table may still take its default from it.
-     */
-    static SchemaModel withBorrowedSequences(SchemaModel model)
-    {
-        Set<String> tables = new HashSet<>();
-        model.objects(Table.class).forEach(table -> tables.add(table.name().toString()));
-        model.objects(View.class).forEach(view -> tables.add(view.name().toString()));
-        List<DatabaseObject> objects = new ArrayList<>();
-        for (DatabaseObject object : model.objects()) {
-            if (object instanceof Sequence sequence && sequence.serialColumnTables().stream().anyMatch(table -> !tables.contains(table.toString()))) {
-                Sequence.OwnedBy ownedBy = sequence.ownedBy();
-                objects.add(new Sequence(sequence.name(), sequence.dataType(), sequence.start(), sequence.increment(), sequence.minValue(), sequence.maxValue(), sequence.cycle(),
-                    List.of(), sequence.comment(), sequence.dependency(),
-                    sequence.dependsOn().stream().filter(reference -> reference.reason() != Reference.Reason.OWNED_BY).toList(), sequence.cache(),
-                    ownedBy != null && tables.contains(ownedBy.table().toString()) ? ownedBy : null, sequence.access(), sequence.lastValue(), sequence.called()));
-            } else {
-                objects.add(object);
-            }
-        }
-        return new SchemaModel(model.dialect(), model.schemas(), objects, model.searchPath());
     }
 
     /**
