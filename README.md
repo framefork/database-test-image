@@ -401,7 +401,7 @@ dependencies {
 ```
 
 ```java
-DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("src/test/docker/shop");
+DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("shop", "src/test/docker/shop");
 
 Credentials credentials = manifest.credentials();
 MySQLContainer mysql = new MySQLContainer(DockerImageName.parse(manifest.image().reference()).asCompatibleSubstituteFor("mysql"))
@@ -417,7 +417,8 @@ for (Database database : manifest.databases()) {
 
 The example keeps both `dataTables` and `historyTables`. If your tests write to a history-like table, empty it between tests and keep only the `dataTables`.
 
-- `locate` looks for the manifest under the relative path in the current directory and then in each of its parents, so the same line works when the tests run in the module's directory, as under Gradle, and in the repository's root. `load(Path)` takes the manifest or its directory.
+- `locate("shop", ...)` reads the system property `database-test-image.manifest.shop` first, the absolute path of the manifest. The plugin sets it on every `Test` task of the project that applies it, one property per image, so the tests find the manifest whatever their working directory is. The manifest is also an input of those tasks, so a new build of the image runs the tests again. Tests in another project, or a run that Gradle does not start, such as an IDE's own runner, set the property themselves, for example `systemProperty("database-test-image.manifest.shop", rootProject.file("shop/src/test/docker/shop/database-test-image.json").absolutePath)` in the test task, or `-Ddatabase-test-image.manifest.shop=...` in the run configuration. When the property is set, it decides, and a path without a manifest fails.
+- Where the property is not set, `locate` looks for the manifest under the relative path in the current directory and then in each of its parents, so the same line works when the tests run in the module's directory, as under Gradle, and in the repository's root. `locate("src/test/docker/shop")` does only this walk. `load(Path)` takes the manifest or its directory.
 - The reader refuses a format version it does not know, a manifest that lacks a field, and text that is no valid JSON, with a `ManifestException` that names the file and, where it can, the field. It ignores fields it does not know.
 - It binds the manifest with the first JSON library it finds on the class path: Jackson 2 (2.12 or newer), Jackson 3, or Gson (2.11 or newer). Where there is none, the exception names the artifacts to add.
 

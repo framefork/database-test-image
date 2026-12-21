@@ -263,6 +263,78 @@ class ManifestParsingTest
     }
 
     @Test
+    void locateOfAnImageReadsTheManifestThatItsSystemPropertyNames() throws IOException
+    {
+        Path manifest = Files.writeString(Files.createDirectories(temp.resolve("elsewhere")).resolve(DatabaseTestImageManifest.FILE_NAME), ManifestDocuments.POSTGRES);
+        String image = uniqueImage();
+        // The relative path finds another manifest, which the property overrides.
+        Files.writeString(Files.createDirectories(temp.resolve("src/test/docker/shop")).resolve(DatabaseTestImageManifest.FILE_NAME), ManifestDocuments.MYSQL);
+
+        withSystemProperty(DatabaseTestImageManifest.SYSTEM_PROPERTY_PREFIX + image, manifest.toString(), () -> {
+            assertThat(DatabaseTestImageManifest.locate(image, "src/test/docker/shop", temp)).isEqualTo(DatabaseTestImageManifest.parse(ManifestDocuments.POSTGRES));
+            assertThat(DatabaseTestImageManifest.locate(image, "src/test/docker/nothing-here")).isEqualTo(DatabaseTestImageManifest.parse(ManifestDocuments.POSTGRES));
+        });
+    }
+
+    @Test
+    void locateOfAnImageWithoutItsSystemPropertyWalksUp() throws IOException
+    {
+        Files.writeString(Files.createDirectories(temp.resolve("src/test/docker/shop")).resolve(DatabaseTestImageManifest.FILE_NAME), ManifestDocuments.POSTGRES);
+        Path start = Files.createDirectories(temp.resolve("build/test-home"));
+        String image = uniqueImage();
+
+        assertThat(DatabaseTestImageManifest.locate(image, "src/test/docker/shop", start)).isEqualTo(DatabaseTestImageManifest.parse(ManifestDocuments.POSTGRES));
+        assertThat(DatabaseTestImageManifest.locate(image, "src/parserTest/fixtures/shop").image().reference())
+            .isEqualTo("registry.example.com/team/shop-postgres:202612181000-3f9a0c41b2de");
+        assertThatThrownBy(() -> DatabaseTestImageManifest.locate(image, "src/test/docker/nothing-here", start))
+            .isInstanceOf(ManifestException.class)
+            .hasMessageStartingWith("Neither " + start + " nor any of its parents holds a manifest at src/test/docker/nothing-here; tried ")
+            .hasMessageEndingWith("; the system property " + DatabaseTestImageManifest.SYSTEM_PROPERTY_PREFIX + image
+                + " is not set, which the Gradle plugin sets on the test tasks of the project that has the image");
+
+        // A manifest that the walk finds but cannot read fails with the reader's message alone.
+        Path broken = Files.writeString(Files.createDirectories(temp.resolve("src/test/docker/broken")).resolve(DatabaseTestImageManifest.FILE_NAME), "{");
+        assertThatThrownBy(() -> DatabaseTestImageManifest.locate(image, "src/test/docker/broken", start))
+            .isInstanceOf(ManifestException.class)
+            .hasMessageStartingWith(broken + " is no valid manifest: ")
+            .hasMessageNotContaining("system property");
+    }
+
+    @Test
+    void aSystemPropertyThatNamesNoManifestFailsEvenWhereTheRelativePathHasOne() throws IOException
+    {
+        Files.writeString(Files.createDirectories(temp.resolve("src/test/docker/shop")).resolve(DatabaseTestImageManifest.FILE_NAME), ManifestDocuments.POSTGRES);
+        Path missing = temp.resolve("missing").resolve(DatabaseTestImageManifest.FILE_NAME);
+        String image = uniqueImage();
+        String property = DatabaseTestImageManifest.SYSTEM_PROPERTY_PREFIX + image;
+
+        withSystemProperty(property, missing.toString(), () -> {
+            assertThatThrownBy(() -> DatabaseTestImageManifest.locate(image, "src/test/docker/shop", temp))
+                .isInstanceOf(ManifestException.class)
+                .hasMessage("The system property " + property + " names " + missing + ": There is no manifest at " + missing);
+            assertThatThrownBy(() -> DatabaseTestImageManifest.locate(image, temp.toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(" is absolute");
+        });
+    }
+
+    /** A name of its own per test, so no test sees the property of another. */
+    private String uniqueImage()
+    {
+        return "image" + Integer.toUnsignedString(temp.hashCode());
+    }
+
+    private static void withSystemProperty(String name, String value, Runnable action)
+    {
+        System.setProperty(name, value);
+        try {
+            action.run();
+        } finally {
+            System.clearProperty(name);
+        }
+    }
+
+    @Test
     void theListsAreUnmodifiable()
     {
         DatabaseTestImageManifest manifest = DatabaseTestImageManifest.parse(ManifestDocuments.MYSQL);

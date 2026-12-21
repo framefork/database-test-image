@@ -329,6 +329,54 @@ class PluginConfigurationTest
             .contains("Reusing configuration cache.", PRINTED_MANIFEST);
     }
 
+    /** A consumer test that reads the manifest through the system property, from a relative path that does not exist, and writes what it read. */
+    static final String CONSUMER_MANIFEST_TEST = """
+        package com.example;
+
+        import static org.junit.jupiter.api.Assertions.assertTrue;
+
+        import java.nio.file.Files;
+        import java.nio.file.Path;
+        import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
+        import org.junit.jupiter.api.Test;
+
+        class ManifestTest
+        {
+            @Test
+            void theTestTaskNamesTheManifest() throws Exception
+            {
+                String property = System.getProperty("database-test-image.manifest.shop");
+                assertTrue(Path.of(property).isAbsolute(), property);
+                DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("shop", "no/such/directory");
+                Files.writeString(Path.of("build/manifest-read.txt"), property + " " + manifest.image().reference());
+            }
+        }
+        """;
+
+    @Test
+    void theTestTasksGetTheManifestOfEachImageAsASystemProperty()
+    {
+        // With the java plugin, "java" in a Kotlin script is its extension, not the package.
+        ConsumerBuild build = files(new ConsumerBuild(dir).settings().buildScript("java",
+            KOTLIN_DSL.replace("statementTimeout = java.time.Duration.ofSeconds(20)", "") + PostgresConsumerTest.CONSUMER_TEST_DEPENDENCIES))
+            .write("src/test/java/com/example/ManifestTest.java", CONSUMER_MANIFEST_TEST)
+            .write(MANIFEST_FILE, MANIFEST);
+
+        BuildResult first = build.build("test", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]);
+        assertThat(first.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(build.read("build/manifest-read.txt")).isEqualTo(dir.resolve(MANIFEST_FILE) + " registry.example.com/team/shop-mysql:202612181000-3f9a0c41b2de");
+
+        // A new build of the image writes another tag, so the tests run again and read it.
+        build.write(MANIFEST_FILE, MANIFEST.replace("202612181000-3f9a0c41b2de", "202612191000-0123456789ab"));
+        BuildResult second = build.build("test", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]);
+        assertThat(second.getOutput()).contains("Reusing configuration cache.");
+        assertThat(second.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        assertThat(build.read("build/manifest-read.txt")).isEqualTo(dir.resolve(MANIFEST_FILE) + " registry.example.com/team/shop-mysql:202612191000-0123456789ab");
+
+        assertThat(build.build("test", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).task(":test").getOutcome())
+            .isEqualTo(TaskOutcome.UP_TO_DATE);
+    }
+
     @Test
     void theKotlinDslRequiredManifestNamesTheBuildTaskUntilTheFirstBuild()
     {
