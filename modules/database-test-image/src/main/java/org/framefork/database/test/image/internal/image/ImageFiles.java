@@ -22,6 +22,13 @@ import org.jspecify.annotations.Nullable;
 final class ImageFiles
 {
 
+    /**
+     * The version of how these files bake an image, which the content hash holds instead of their text. Raise it when a change to the files changes what an
+     * image holds or does, such as a server flag of the bake, the client configuration, or the seed entrypoint. A comment, a message or formatting does not
+     * raise it. {@code BakeProcedureTest} fails on any other change until it is raised or its fingerprint is replaced.
+     */
+    static final int BAKE_PROCEDURE_VERSION = 1;
+
     static final String DOCKERFILE = "Dockerfile";
 
     static final String BAKE_SCRIPT = "bake.sh";

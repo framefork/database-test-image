@@ -106,7 +106,7 @@ class PostgresImagePushTest
         ImageSpec spec = new ImageSpec(Engine.POSTGRESQL, "postgres:18.7", null, platforms, BakeMode.INIT_SCRIPTS, new ImageCredentials("test", "test", "shop", null),
             List.of(), List.of());
         WorkingDirectory.write(directory, spec, new GeneratedScripts("CREATE TABLE public.items (id int PRIMARY KEY);\n", null, null));
-        String hash = ContentHash.of(directory);
+        String hash = ContentHash.of(directory, spec);
         ImageRepository repository = ImageRepository.parse(registryHost + "/database-test-image/postgres-push");
         DockerCli docker = new DockerCli("docker", environment(PASSWORD));
         Log log = new Log();

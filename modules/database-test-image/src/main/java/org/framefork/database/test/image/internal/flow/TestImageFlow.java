@@ -115,7 +115,10 @@ public final class TestImageFlow
             problems.addAll(manifest(configuration, checked).differences(checked.workingDirectory(), tags, buildCommand));
         }
         if (problems.isEmpty()) {
-            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + describe(tags));
+            log.info("Test image " + checked.name() + ": configuration and working directory are up to date" + describe(tags)
+                + WorkingDirectory.writtenByAnotherVersion(checked.workingDirectory())
+                .map(version -> "; database-test-image " + version + " wrote its generated files, and this version bakes the same image, so the next build rewrites them")
+                .orElse(""));
         }
         return problems;
     }
@@ -184,7 +187,7 @@ public final class TestImageFlow
 
         checkpoint("writing the working directory");
         WorkingDirectory.write(checked.workingDirectory(), checked.spec(), scripts);
-        String hash = ContentHash.of(checked.workingDirectory());
+        String hash = ContentHash.of(checked.workingDirectory(), checked.spec());
         checkpoint("building the image");
         ImageBuildStrategy strategy = ImageBuildStrategy.select(push, context.pushBuilder());
         Optional<String> existing = ImageReuse.existingTag(strategy.pushes(), checked.repository(), hash, context.docker(), context.log());
