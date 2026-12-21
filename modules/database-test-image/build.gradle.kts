@@ -15,6 +15,16 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
+// The library's version, which every build records in the marker of the working directory, so validate can tell a library upgrade from a hand edit.
+val versionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    destinationFile = layout.buildDirectory.file("generated/version-properties/org/framefork/database/test/image/internal/image/database-test-image.properties")
+    property("version", project.version.toString())
+}
+
+sourceSets.main {
+    resources.srcDir(versionProperties.map { layout.buildDirectory.dir("generated/version-properties").get() })
+}
+
 project.description = "Build a container image of a MySQL or PostgreSQL database that holds the production schema, its migration history and selected reference rows, for tests"
 
 publishing {

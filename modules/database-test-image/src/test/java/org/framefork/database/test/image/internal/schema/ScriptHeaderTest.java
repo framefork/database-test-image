@@ -23,4 +23,14 @@ class ScriptHeaderTest
 
             """);
     }
+
+    @Test
+    void stripRemovesTheHeaderAndKeepsAScriptWithoutOne()
+    {
+        String header = ScriptHeader.of(Engine.POSTGRESQL, List.of(new DatabaseSelection("billingProduction", "billing", List.of("*"), List.of(), DatabaseSelection.DEFAULT_KINDS,
+            List.of())));
+
+        assertThat(ScriptHeader.strip(header + "CREATE TABLE a (id int);\n\nCREATE TABLE b (id int);\n")).isEqualTo("CREATE TABLE a (id int);\n\nCREATE TABLE b (id int);\n");
+        assertThat(ScriptHeader.strip("-- mine\n\nSELECT 1;\n")).isEqualTo("-- mine\n\nSELECT 1;\n");
+    }
 }

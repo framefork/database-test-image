@@ -13,8 +13,10 @@ A build of one image runs these steps, and stops at the first failure:
 1. It checks the configuration offline.
 2. It opens a read-only session to each production database the image reads, and reads the migration histories, the schema and the rows of the data tables.
 3. It writes the working directory: a Dockerfile, the init scripts and a few helper files. Commit this directory; `validate` compares it with the configuration. The init scripts with the production schema and rows are in its `init.d/`, which the directory's own `.gitignore` keeps out of git; they reach your colleagues only inside the image.
-4. It hashes the working directory. When the registry, or with `--no-push` the local Docker, already has an image whose tag holds the same hash, it reuses that tag. Otherwise it builds and pushes the image, tagged `<yyyyMMddHHmm>-<hash>`.
+4. It hashes what decides the image: the init scripts without their header comments, the settings (the base image or the Dockerfile, the credentials, the platforms, the bake mode, the before and after files) and the version of the bake procedure. The text of the generated Dockerfile and helper scripts is not hashed. When the registry, or with `--no-push` the local Docker, already has an image whose tag holds the same hash, it reuses that tag. Otherwise it builds and pushes the image, tagged `<yyyyMMddHHmm>-<hash>`.
 5. It writes the manifest `database-test-image.json` into the working directory, then the tag into the reference files, and moves the archived migrations.
+
+The marker `.database-test-image` in the working directory records the library version, the bake procedure and a hash of the settings. `validate` fails when the bake procedure or the settings differ from what this version and the configuration give, and names both versions. It accepts the generated files of another library version with the same bake procedure; the next build rewrites them, and the tag stays. A release that changes what the generated files do raises the bake procedure, and every image is then built once more.
 
 A failure in any step before the last leaves the reference files and the migrations as they were. When the last step fails or is cancelled, the image exists and the reference files hold its tag; only the moved migrations go back, and the error says so.
 

@@ -116,7 +116,7 @@ class ContainerBuilderPushTest
         ImageSpec spec = new ImageSpec(engine, base, null, List.of("linux/arm64"), BakeMode.DATA_DIR, new ImageCredentials("test", "test", "shop", null), List.of(),
             List.of());
         WorkingDirectory.write(directory, spec, new GeneratedScripts(schema, null, null));
-        String tag = ContentHash.tag(Instant.now(), ContentHash.of(directory));
+        String tag = ContentHash.tag(Instant.now(), ContentHash.of(directory, spec));
         String repository = "database-test-image/" + name + "-arm64";
 
         ImageBuildStrategy strategy = ImageBuildStrategy.select(true, null);

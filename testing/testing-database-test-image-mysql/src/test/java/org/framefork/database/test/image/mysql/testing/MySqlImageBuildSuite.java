@@ -141,7 +141,7 @@ abstract class MySqlImageBuildSuite
         Path directory = temp.resolve("image");
         WorkingDirectory.write(directory, spec, new GeneratedScripts(schema, DATA, TRIGGERS));
         String image = "database-test-image-test/" + image().replaceAll("[^a-z0-9]+", "-") + "-" + bake.configValue() + ":"
-            + ContentHash.tag(Instant.now(), ContentHash.of(directory));
+            + ContentHash.tag(Instant.now(), ContentHash.of(directory, spec));
         images.add(image);
         LocalImageBuild.build(directory, image, line -> {
         });

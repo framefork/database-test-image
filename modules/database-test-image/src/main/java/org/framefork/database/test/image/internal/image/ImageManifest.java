@@ -138,7 +138,8 @@ public record ImageManifest(Engine engine, String repository, ImageCredentials c
             return List.of("Cannot read " + file + ": " + e.getMessage());
         }
         String tag = tag(text);
-        if (tag == null || !text.equals(json(tag))) {
+        // Compared as JSON, so a release that only formats the manifest differently keeps it valid.
+        if (tag == null || !JsonParser.parseString(text).equals(JsonParser.parseString(json(tag)))) {
             return List.of(file + " differs from what the configuration generates; run the build");
         }
         List<String> others = referencedTags.stream().filter(referenced -> !referenced.equals(tag)).toList();
