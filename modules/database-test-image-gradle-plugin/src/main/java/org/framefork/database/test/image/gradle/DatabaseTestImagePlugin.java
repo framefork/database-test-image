@@ -105,7 +105,7 @@ public abstract class DatabaseTestImagePlugin implements Plugin<Project>
             if (!IMAGE_NAME.matcher(name).matches()) {
                 throw new GradleException("databaseTestImages { images { " + name + " } }: an image name must match [a-z][A-Za-z0-9]*, because the task names hold it.");
             }
-            String capitalized = name.substring(0, 1).toUpperCase(Locale.ROOT) + name.substring(1);
+            String capitalized = capitalize(name);
             Provider<TestImagesConfiguration> runConfiguration = providers.provider(() -> ConfigurationMapping.map(extension, ConfigurationMapping.connectionsOf(image)));
 
             project.getTasks().register("validate" + capitalized + "TestImage", ValidateTestImage.class, task -> {
@@ -144,6 +144,12 @@ public abstract class DatabaseTestImagePlugin implements Plugin<Project>
         });
 
         orderReaders(project);
+    }
+
+    /** The image name as the task names hold it: {@code shop} is in {@code buildShopTestImage}. */
+    static String capitalize(String imageName)
+    {
+        return imageName.substring(0, 1).toUpperCase(Locale.ROOT) + imageName.substring(1);
     }
 
     /**

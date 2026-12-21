@@ -421,14 +421,13 @@ The example keeps both `dataTables` and `historyTables`. If your tests write to 
 - The reader refuses a format version it does not know, a manifest that lacks a field, and text that is no valid JSON, with a `ManifestException` that names the file and, where it can, the field. It ignores fields it does not know.
 - It binds the manifest with the first JSON library it finds on the class path: Jackson 2 (2.12 or newer), Jackson 3, or Gson (2.11 or newer). Where there is none, the exception names the artifacts to add.
 
-In the build script of the project that has the image, the plugin gives the committed manifest as a provider, read with the Gson that the plugin brings onto the build script class path. The next build sees a changed file, with the configuration cache too. The provider is absent until the first build writes the file, and `get()` then fails with Gradle's generic "no value" error, so use `orNull` or `orElse` where the file may not exist yet:
+In the build script of the project that has the image, the plugin gives the committed manifest as a provider, read with the Gson that the plugin brings onto the build script class path. The next build sees a changed file, with the configuration cache too. `manifest` is absent until the first build writes the file, so `orNull` and `isPresent` tell whether it exists. `requiredManifest` is the same manifest, but where the file does not exist yet, reading it fails with "The manifest of image shop does not exist yet; run buildShopTestImage (or buildTestImages) and commit the working directory", which is the message to use when the build cannot go on without it:
 
 ```kotlin
 tasks.register("pullShopTestImage") {
-    val image = databaseTestImages.images["shop"].manifest.map { it.image().reference() }
+    val image = databaseTestImages.images["shop"].requiredManifest.map { it.image().reference() }
     doLast {
-        val reference = image.orNull ?: throw GradleException("Build the shop test image first")
-        println("docker pull " + reference)
+        println("docker pull " + image.get())
     }
 }
 ```
