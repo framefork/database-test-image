@@ -22,6 +22,9 @@ import org.framefork.database.test.image.RunOptions;
 import org.framefork.database.test.image.TestImageLog;
 import org.framefork.database.test.image.TestImagesConfiguration;
 import org.framefork.database.test.image.internal.archive.FlywayChecksum;
+import org.framefork.database.test.image.manifest.Database;
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
+import org.framefork.database.test.image.manifest.Engine;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -113,6 +116,11 @@ class PostgresFlowTest
                   ]
                 }
                 """.formatted(first.tag()));
+            DatabaseTestImageManifest manifest = DatabaseTestImageManifest.load(temp.resolve("image"));
+            assertThat(manifest.engine()).isEqualTo(Engine.POSTGRES);
+            assertThat(manifest.image().reference()).isEqualTo(first.image());
+            assertThat(manifest.credentials().user()).isEqualTo("test");
+            assertThat(manifest.database("app")).isEqualTo(new Database("app", "app", List.of("currencies"), List.of("flyway_schema_history")));
             assertThat(DatabaseTestImages.validate(configuration, "shop", log(log))).isEmpty();
             assertThat(log).contains("info: Image: " + first.image());
             assertThat(log).anyMatch(line -> line.startsWith("output: "));

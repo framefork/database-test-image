@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "engine": "postgres",
+  "image": {
+    "repository": "registry.example.com/team/shop-postgres",
+    "tag": "202612181000-3f9a0c41b2de"
+  },
+  "credentials": {
+    "user": "test",
+    "password": "test",
+    "database": "shop"
+  },
+  "databases": [
+    {
+      "name": "app",
+      "schemaName": "app",
+      "dataTables": [
+        "currencies"
+      ],
+      "historyTables": [
+        "flyway_schema_history"
+      ]
+    }
+  ]
+}

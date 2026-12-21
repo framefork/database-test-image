@@ -6,7 +6,7 @@ plugins {
 // marker and the worker's module from, as a consumer resolves them from Maven Central. Never ~/.m2, so the suite is hermetic. The published modules
 // name the same directory, and order their publishing after this module's clean.
 val testkitRepository = layout.buildDirectory.dir("testkit-repository")
-val publishedProjects = listOf(":database-test-image", ":database-test-image-gradle-plugin")
+val publishedProjects = listOf(":database-test-image", ":database-test-image-manifest", ":database-test-image-gradle-plugin")
 
 // The jars of the published projects, as an input of the test task, so a change to any of them reruns the suite.
 val pluginUnderTest = configurations.dependencyScope("pluginUnderTest")

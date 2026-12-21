@@ -4,6 +4,7 @@ database-test-image builds a container image of a MySQL or PostgreSQL database t
 It also tags the image by its content, writes that tag into the test code, and can move old migrations that production has already applied into an archive folder.
 
 It is a Gradle plugin, `org.framefork.database-test-image`, over a plain Java library, `org.framefork:database-test-image`. It needs Java 21 and Gradle 9.0 or newer, and the `docker` program with buildx.
+A third artifact, `org.framefork:database-test-image-manifest`, reads the manifest that each build writes, in tests and in build logic; it has no JSON dependency of its own.
 
 ## How it works
 
@@ -389,24 +390,34 @@ Each build writes `database-test-image.json` into the working directory, so test
 - `databases`: one entry per database entry of the image. `name` is the entry's name, which does not depend on the connection; `schemaName` is the MySQL database or PostgreSQL schema, the same in production and in the image. `dataTables` are the data tables that are no migration history, and `historyTables` the migration histories.
 - Order: through the Gradle plugin, the databases and the tables in `dataTables` and `historyTables` are listed by name, as the plugin sorts every named block so that the generated files do not depend on the order of the build script. Through `DatabaseTestImages`, the order of the lists you pass is kept.
 
-Reading it in a test, with Jackson:
+Read it with `org.framefork:database-test-image-manifest`, in the tests:
+
+```kotlin
+dependencies {
+    testImplementation("org.framefork:database-test-image-manifest:<version>")
+}
+```
 
 ```java
-JsonNode manifest = new ObjectMapper().readTree(Path.of("src/test/docker/shop/database-test-image.json").toFile());
-JsonNode credentials = manifest.get("credentials");
-String user = credentials.get("user").asText();
-String password = credentials.get("password").asText();
-String databaseName = credentials.get("database").asText();
-// connect to the started container with user, password and databaseName
+DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("src/test/docker/shop");
+
+Credentials credentials = manifest.credentials();
+MySQLContainer mysql = new MySQLContainer(DockerImageName.parse(manifest.image().reference()).asCompatibleSubstituteFor("mysql"))
+    .withDatabaseName(credentials.database()).withUsername(credentials.user()).withPassword(credentials.password());
 
 Set<String> keep = new HashSet<>();
-for (JsonNode database : manifest.get("databases")) {
-    String schema = database.get("schemaName").asText();
-    database.get("dataTables").forEach(table -> keep.add(schema + "." + table.asText()));
-    database.get("historyTables").forEach(table -> keep.add(schema + "." + table.asText()));
+for (Database database : manifest.databases()) {
+    database.dataTables().forEach(table -> keep.add(database.schemaName() + "." + table));
+    database.historyTables().forEach(table -> keep.add(database.schemaName() + "." + table));
 }
 // truncate every other table between tests
 ```
+
+The example keeps both `dataTables` and `historyTables`. If your tests write to a history-like table, empty it between tests and keep only the `dataTables`.
+
+- `locate` looks for the manifest under the relative path in the current directory and then in each of its parents, so the same line works when the tests run in the module's directory, as under Gradle, and in the repository's root. `load(Path)` takes the manifest or its directory.
+- The reader refuses a format version it does not know, a manifest that lacks a field, and text that is no valid JSON, with a `ManifestException` that names the file and, where it can, the field. It ignores fields it does not know.
+- It binds the manifest with the first JSON library it finds on the class path: Jackson 2 (2.12 or newer), Jackson 3, or Gson (2.11 or newer). Where there is none, the exception names the artifacts to add.
 
 ## Registries and pushing
 
