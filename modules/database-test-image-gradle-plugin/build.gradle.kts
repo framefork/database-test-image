@@ -10,12 +10,17 @@ plugins {
 project.description = "The Gradle plugin of database-test-image: builds container images of databases for tests from a databaseTestImages block"
 
 dependencies {
-    // Only the module's own jar, for the configuration records that the tasks hand to the worker; schema-dump, Gson and the drivers stay off the
-    // consumer's build script class path. The work action runs in an isolated class loader with the module, its dependencies and the JDBC drivers,
-    // resolved per build (databaseTestImage*Classpath).
+    // Only the module's own jar, for the configuration records that the tasks hand to the worker; the module's dependencies, schema-dump and its Gson,
+    // and the drivers stay off the consumer's build script class path. The work action runs in an isolated class loader with the module, its dependencies
+    // and the JDBC drivers, resolved per build (databaseTestImage*Classpath).
     implementation(project(":database-test-image")) {
         isTransitive = false
     }
+
+    // The type of ImageSpec.getManifest(). The library brings no JSON library of its own.
+    api(project(":database-test-image-manifest"))
+    // On purpose on the build script class path: the JSON library the manifest library reads with there.
+    implementation(libs.gson)
 
     testImplementation(project(":database-test-image"))
     testImplementation(libs.junit.jupiter)

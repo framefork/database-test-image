@@ -4,6 +4,7 @@ database-test-image builds a container image of a MySQL or PostgreSQL database t
 It also tags the image by its content, writes that tag into the test code, and can move old migrations that production has already applied into an archive folder.
 
 It is a Gradle plugin, `org.framefork.database-test-image`, over a plain Java library, `org.framefork:database-test-image`. It needs Java 21 and Gradle 9.0 or newer, and the `docker` program with buildx.
+A third artifact, `org.framefork:database-test-image-manifest`, reads the manifest that each build writes, in tests and in build logic; it has no JSON dependency of its own.
 
 ## How it works
 
@@ -189,6 +190,8 @@ Each image `<name>` gets three tasks:
 All build and archive tasks of one Gradle build run one after another, even with `--parallel`. Two Gradle processes at once are not prevented. When the second image of `buildTestImages` fails, the first one is already pushed, and its references and migrations are already changed.
 
 In the same project, every other task runs after the build and archive tasks, so compilers, Javadoc and linters see the new tag and the moved migrations. Delete tasks are the exception, so `gradle clean buildShopTestImage` still cleans first. A task that a build or archive task depends on would make a cycle, which Gradle reports. A task of another project that reads the reference file or the migrations is not ordered; run the image build on its own.
+
+A build script reads the committed manifest of an image as a provider, `databaseTestImages.images["shop"].manifest`; see [The manifest](#the-manifest). Another project, such as a code generator module that starts the image, has no `databaseTestImages` block: add `org.framefork:database-test-image-manifest` and Gson or Jackson to its build logic and read the committed file through `providers.fileContents(...)` and `DatabaseTestImageManifest.parse(...)`. That read is not ordered after the image build either.
 
 ## Configuration
 
@@ -389,24 +392,73 @@ Each build writes `database-test-image.json` into the working directory, so test
 - `databases`: one entry per database entry of the image. `name` is the entry's name, which does not depend on the connection; `schemaName` is the MySQL database or PostgreSQL schema, the same in production and in the image. `dataTables` are the data tables that are no migration history, and `historyTables` the migration histories.
 - Order: through the Gradle plugin, the databases and the tables in `dataTables` and `historyTables` are listed by name, as the plugin sorts every named block so that the generated files do not depend on the order of the build script. Through `DatabaseTestImages`, the order of the lists you pass is kept.
 
-Reading it in a test, with Jackson:
+Read it with `org.framefork:database-test-image-manifest`, in the tests:
+
+```kotlin
+dependencies {
+    testImplementation("org.framefork:database-test-image-manifest:<version>")
+}
+```
 
 ```java
-JsonNode manifest = new ObjectMapper().readTree(Path.of("src/test/docker/shop/database-test-image.json").toFile());
-JsonNode credentials = manifest.get("credentials");
-String user = credentials.get("user").asText();
-String password = credentials.get("password").asText();
-String databaseName = credentials.get("database").asText();
-// connect to the started container with user, password and databaseName
+DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("src/test/docker/shop");
+
+Credentials credentials = manifest.credentials();
+MySQLContainer mysql = new MySQLContainer(DockerImageName.parse(manifest.image().reference()).asCompatibleSubstituteFor("mysql"))
+    .withDatabaseName(credentials.database()).withUsername(credentials.user()).withPassword(credentials.password());
 
 Set<String> keep = new HashSet<>();
-for (JsonNode database : manifest.get("databases")) {
-    String schema = database.get("schemaName").asText();
-    database.get("dataTables").forEach(table -> keep.add(schema + "." + table.asText()));
-    database.get("historyTables").forEach(table -> keep.add(schema + "." + table.asText()));
+for (Database database : manifest.databases()) {
+    database.dataTables().forEach(table -> keep.add(database.schemaName() + "." + table));
+    database.historyTables().forEach(table -> keep.add(database.schemaName() + "." + table));
 }
 // truncate every other table between tests
 ```
+
+The example keeps both `dataTables` and `historyTables`. If your tests write to a history-like table, empty it between tests and keep only the `dataTables`.
+
+- `locate` looks for the manifest under the relative path in the current directory and then in each of its parents, so the same line works when the tests run in the module's directory, as under Gradle, and in the repository's root. `load(Path)` takes the manifest or its directory.
+- The reader refuses a format version it does not know, a manifest that lacks a field, and text that is no valid JSON, with a `ManifestException` that names the file and, where it can, the field. It ignores fields it does not know.
+- It binds the manifest with the first JSON library it finds on the class path: Jackson 2 (2.12 or newer), Jackson 3, or Gson (2.11 or newer). Where there is none, the exception names the artifacts to add.
+
+In the build script of the project that has the image, the plugin gives the committed manifest as a provider, read with the Gson that the plugin brings onto the build script class path. The next build sees a changed file, with the configuration cache too. The provider is absent until the first build writes the file, and `get()` then fails with Gradle's generic "no value" error, so use `orNull` or `orElse` where the file may not exist yet:
+
+```kotlin
+tasks.register("pullShopTestImage") {
+    val image = databaseTestImages.images["shop"].manifest.map { it.image().reference() }
+    doLast {
+        val reference = image.orNull ?: throw GradleException("Build the shop test image first")
+        println("docker pull " + reference)
+    }
+}
+```
+
+Read the provider into a `val` inside `register { }`, as here. A `doLast` or `map` lambda that captures a `val` declared at the top level of the script holds a reference to the script itself, and the configuration cache then fails with "cannot serialize Gradle script object references".
+
+In the build logic of another project, such as a convention plugin in `buildSrc`, add the library and a JSON library to that build's dependencies:
+
+```kotlin
+dependencies {
+    implementation("org.framefork:database-test-image-manifest:<version>")
+    implementation("com.google.code.gson:gson:<version>")
+}
+```
+
+Then read the committed file through `providers.fileContents(...)` and pass its text to `DatabaseTestImageManifest.parse(...)`, so that the configuration cache tracks the file in every setup and a rebuilt image is seen by the next build:
+
+```kotlin
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest
+
+tasks.register("printShopTestImage") {
+    val manifestFile = layout.settingsDirectory.file("shop/src/test/docker/shop/" + DatabaseTestImageManifest.FILE_NAME)
+    val image = providers.fileContents(manifestFile).asText.map { DatabaseTestImageManifest.parse(it).image().reference() }
+    doLast {
+        println(image.get())
+    }
+}
+```
+
+`DatabaseTestImageManifest.load(Path)` is for tests and plain Java code.
 
 ## Registries and pushing
 

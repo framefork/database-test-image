@@ -6,6 +6,8 @@ dependencies {
     implementation(libs.schema.dump)
     implementation(libs.gson)
 
+    // Reads back every manifest the tests write, so the writer and the reader cannot drift apart.
+    testImplementation(project(":database-test-image-manifest"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.assertj.core)
     // Only to compare our checksum with Flyway's own; the module never calls Flyway.

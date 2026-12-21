@@ -4,6 +4,7 @@ plugins {
 
 dependencies {
     testImplementation(project(":database-test-image"))
+    testImplementation(project(":database-test-image-manifest"))
     testImplementation(libs.schema.dump)
     testImplementation(libs.testcontainers.postgresql)
     testImplementation(libs.gson)

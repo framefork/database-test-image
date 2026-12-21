@@ -156,6 +156,71 @@ class PluginConfigurationTest
     static final String NO_WORKING_DIRECTORY = "src/test/docker/shop holds no build yet. Run buildShopTestImage (or buildTestImages) once and commit the directory,"
         + " except init.d/; until then, this check fails";
 
+    static final String MANIFEST_FILE = "src/test/docker/shop/database-test-image.json";
+
+    /** A manifest as a build of the shop image writes it. */
+    static final String MANIFEST = """
+        {
+          "formatVersion": 1,
+          "engine": "mysql",
+          "image": {
+            "repository": "registry.example.com/team/shop-mysql",
+            "tag": "202612181000-3f9a0c41b2de"
+          },
+          "credentials": {
+            "user": "test",
+            "password": "test",
+            "database": "shop"
+          },
+          "databases": [
+            {
+              "name": "shop",
+              "schemaName": "shop",
+              "dataTables": [
+                "countries",
+                "currencies"
+              ],
+              "historyTables": [
+                "flyway_schema_history"
+              ]
+            }
+          ]
+        }
+        """;
+
+    /** What the print tasks print for {@link #MANIFEST}. */
+    static final String PRINTED_MANIFEST = "MANIFEST registry.example.com/team/shop-mysql:202612181000-3f9a0c41b2de [shop [countries, currencies] [flyway_schema_history]]";
+
+    /** A task that prints the image reference and the tables of the shop image's manifest, read while the build is configured, or that it has none. */
+    static final String PRINT_MANIFEST_KOTLIN = """
+
+        tasks.register("printManifest") {
+            val manifest = databaseTestImages.images["shop"].manifest
+            doLast {
+                val read = manifest.orNull
+                if (read == null) {
+                    println("MANIFEST none")
+                } else {
+                    println("MANIFEST " + read.image().reference() + " " + read.databases().map { it.schemaName() + " " + it.dataTables() + " " + it.historyTables() })
+                }
+            }
+        }
+        """;
+
+    static final String PRINT_MANIFEST_GROOVY = """
+
+        tasks.register('printManifest') {
+            def manifest = databaseTestImages.images['shop'].manifest
+            doLast {
+                def read = manifest.get()
+                println('MANIFEST ' + read.image().reference() + ' ' + read.databases().collect { it.schemaName() + ' ' + it.dataTables() + ' ' + it.historyTables() })
+            }
+        }
+        """;
+
+    /** The line the plugin logs at info level when it reads a manifest with Gson, which the plugin brings onto the build script class path. */
+    static final String READ_WITH_GSON = "with the JSON library gson";
+
     @TempDir
     Path dir;
 
@@ -194,6 +259,63 @@ class PluginConfigurationTest
 
         assertThat(result.task(":validateShopTestImage").getOutcome()).isEqualTo(TaskOutcome.FAILED);
         assertOnlyTheWorkingDirectoryIsMissing(result);
+    }
+
+    @Test
+    void theKotlinDslReadsTheManifestOfAnImage()
+    {
+        ConsumerBuild build = files(new ConsumerBuild(dir).settings().buildScript("", KOTLIN_DSL + PRINT_MANIFEST_KOTLIN));
+
+        assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput()).contains("MANIFEST none");
+
+        build.write(MANIFEST_FILE, MANIFEST);
+        assertThat(build.build("printManifest", "--info", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains(PRINTED_MANIFEST, "Read the manifest " + dir.resolve(MANIFEST_FILE) + " " + READ_WITH_GSON);
+        assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("Reusing configuration cache.", PRINTED_MANIFEST);
+
+        // A new build of the image writes another tag; the next build reads it.
+        build.write(MANIFEST_FILE, MANIFEST.replace("202612181000-3f9a0c41b2de", "202612191000-0123456789ab"));
+        assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains(PRINTED_MANIFEST.replace("202612181000-3f9a0c41b2de", "202612191000-0123456789ab"));
+    }
+
+    @Test
+    void theGroovyDslReadsTheManifestOfAnImage()
+    {
+        ConsumerBuild build = new ConsumerBuild(dir).settings();
+        build.write("build.gradle", """
+            plugins {
+                id 'org.framefork.database-test-image' version '%s'
+            }
+
+            repositories {
+                maven { url = uri('%s') }
+                mavenCentral()
+            }
+
+            %s
+            %s
+            """.formatted(ConsumerBuild.PLUGIN_VERSION, Path.of(ConsumerBuild.REPOSITORY).toUri(), GROOVY_DSL, PRINT_MANIFEST_GROOVY));
+        files(build).write(MANIFEST_FILE, MANIFEST);
+
+        assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput()).contains(PRINTED_MANIFEST);
+        assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("Reusing configuration cache.", PRINTED_MANIFEST);
+    }
+
+    @Test
+    void aBrokenManifestFailsTheBuildWithTheReadersMessage()
+    {
+        ConsumerBuild build = files(new ConsumerBuild(dir).settings().buildScript("", KOTLIN_DSL + PRINT_MANIFEST_KOTLIN)).write(MANIFEST_FILE, "{");
+
+        assertThat(build.buildAndFail("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("databaseTestImages { images { shop } } cannot read " + dir.resolve(MANIFEST_FILE) + ": The manifest is no valid manifest: ");
+
+        build.write(MANIFEST_FILE, MANIFEST.replace("\"formatVersion\": 1", "\"formatVersion\": 2"));
+        assertThat(build.buildAndFail("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("databaseTestImages { images { shop } } cannot read " + dir.resolve(MANIFEST_FILE)
+                + ": The manifest: formatVersion 2 is unknown to this reader, which reads version 1;");
     }
 
     @Test

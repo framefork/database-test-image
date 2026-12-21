@@ -17,6 +17,8 @@ import org.framefork.database.test.image.internal.flow.ConfigurationCheck;
 import org.framefork.database.test.image.internal.flow.TestImageFlow;
 import org.framefork.database.test.image.internal.image.GeneratedScripts;
 import org.framefork.database.test.image.internal.image.WorkingDirectory;
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
+import org.framefork.database.test.image.manifest.Engine;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,6 +101,7 @@ class DatabaseTestImagesValidateTest
         ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
         WorkingDirectory.write(checked.workingDirectory(), checked.spec(), scripts);
         TestImageFlow.manifest(configuration, checked).write(checked.workingDirectory(), tag);
+        assertThat(DatabaseTestImageManifest.load(checked.workingDirectory()).image().tag()).isEqualTo(tag);
     }
 
     private String noEarlierBuild()
@@ -181,7 +184,9 @@ class DatabaseTestImagesValidateTest
         TestImagesConfiguration configuration = configuration(withCredentials(image(), new TestImagesConfiguration.Credentials("app", "app-secret", "shop", "root-secret")));
         ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
 
-        assertThat(TestImageFlow.manifest(configuration, checked).json("old")).contains("""
+        String json = TestImageFlow.manifest(configuration, checked).json("old");
+
+        assertThat(json).contains("""
               "credentials": {
                 "user": "app",
                 "password": "app-secret",
@@ -189,6 +194,20 @@ class DatabaseTestImagesValidateTest
                 "rootPassword": "root-secret"
               },
             """);
+        assertThat(DatabaseTestImageManifest.parse(json).credentials())
+            .isEqualTo(new org.framefork.database.test.image.manifest.Credentials("app", "app-secret", "shop", "root-secret"));
+    }
+
+    @Test
+    void theReaderReadsTheCredentialsAsTheWriterEscapedThem()
+    {
+        TestImagesConfiguration.Credentials credentials = new TestImagesConfiguration.Credentials("u\"s\\e'r<>&=", "Příliš žluťoučký kůň \uD83D\uDC0E 名前",
+            "a/b\u2028c\u2029d", "root\\\"secret");
+        TestImagesConfiguration configuration = configuration(withCredentials(image(), credentials));
+        ConfigurationCheck.CheckedImage checked = Objects.requireNonNull(ConfigurationCheck.check(configuration, "shop", null).image());
+
+        assertThat(DatabaseTestImageManifest.parse(TestImageFlow.manifest(configuration, checked).json("old")).credentials()).isEqualTo(
+            new org.framefork.database.test.image.manifest.Credentials(credentials.user(), credentials.password(), credentials.database(), credentials.rootPassword()));
     }
 
     private static TestImagesConfiguration.Image withCredentials(TestImagesConfiguration.Image image, TestImagesConfiguration.Credentials credentials)
@@ -239,6 +258,12 @@ class DatabaseTestImagesValidateTest
               ]
             }
             """);
+        DatabaseTestImageManifest manifest = DatabaseTestImageManifest.parse(TestImageFlow.manifest(configuration, checked).json("202612181000-3f9a0c41b2de"));
+        assertThat(manifest.engine()).isEqualTo(Engine.MYSQL);
+        assertThat(manifest.image().reference()).isEqualTo("registry.example.com/team/shop-mysql:202612181000-3f9a0c41b2de");
+        assertThat(manifest.credentials()).isEqualTo(new org.framefork.database.test.image.manifest.Credentials("test", "test", "shop", null));
+        assertThat(manifest.databases()).containsExactly(
+            new org.framefork.database.test.image.manifest.Database("shop", "shop", List.of("currencies"), List.of("flyway_schema_history")));
     }
 
     @Test

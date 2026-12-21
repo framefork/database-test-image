@@ -1,11 +1,21 @@
 package org.framefork.database.test.image.gradle;
 
+import javax.inject.Inject;
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
+import org.framefork.database.test.image.manifest.ManifestException;
+import org.framefork.database.test.image.manifest.internal.JsonDocuments;
 import org.gradle.api.Action;
+import org.gradle.api.GradleException;
 import org.gradle.api.Named;
 import org.gradle.api.NamedDomainObjectContainer;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.RegularFile;
+import org.gradle.api.logging.Logger;
+import org.gradle.api.logging.Logging;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.Provider;
+import org.gradle.api.provider.ProviderFactory;
 import org.gradle.api.tasks.Nested;
 
 /**
@@ -14,6 +24,8 @@ import org.gradle.api.tasks.Nested;
  */
 public abstract class ImageSpec implements Named
 {
+
+    private static final Logger LOGGER = Logging.getLogger(ImageSpec.class);
 
     @Override
     public abstract String getName();
@@ -59,6 +71,35 @@ public abstract class ImageSpec implements Named
 
     /** The directory the plugin owns and writes on every build; commit it. It must be empty, new, or written by an earlier build. */
     public abstract DirectoryProperty getWorkingDirectory();
+
+    /**
+     * The manifest {@value DatabaseTestImageManifest#FILE_NAME} in the working directory, as it is committed: what the last build of the image wrote, not
+     * what the next one will write. Absent while the file does not exist. The file is an input of the configuration cache once the provider is read while
+     * the build is configured. Reading a file that is no manifest the plugin knows fails with the reader's message.
+     *
+     * <pre>{@code
+     * val image = databaseTestImages.images["shop"].manifest.map { it.image().reference() }
+     * }</pre>
+     */
+    public Provider<DatabaseTestImageManifest> getManifest()
+    {
+        Provider<RegularFile> file = getWorkingDirectory().file(DatabaseTestImageManifest.FILE_NAME);
+        String name = getName();
+        return file.zip(getProviders().fileContents(file).getAsText(), (manifest, text) -> {
+            try {
+                DatabaseTestImageManifest parsed = DatabaseTestImageManifest.parse(text);
+                LOGGER.info("Read the manifest {} with the JSON library {}", manifest.getAsFile(), JsonDocuments.libraryName().orElse("(none)"));
+                return parsed;
+            } catch (ManifestException e) {
+                throw new GradleException("databaseTestImages { images { " + name + " } } cannot read " + manifest.getAsFile() + ": " + e.getMessage(), e);
+            }
+        });
+    }
+
+    // Gradle injects services into abstract getters of its managed types.
+    @Inject
+    @SuppressWarnings("JavaxInjectOnAbstractMethod")
+    protected abstract ProviderFactory getProviders();
 
     @Nested
     public abstract ReferencesSpec getReferences();
