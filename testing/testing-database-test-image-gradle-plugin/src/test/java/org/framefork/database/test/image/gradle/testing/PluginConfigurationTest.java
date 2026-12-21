@@ -218,6 +218,31 @@ class PluginConfigurationTest
         }
         """;
 
+    /** A task that prints the image reference of the shop image's required manifest. */
+    static final String PRINT_REQUIRED_MANIFEST_KOTLIN = """
+
+        tasks.register("printRequiredManifest") {
+            val image = databaseTestImages.images["shop"].requiredManifest.map { it.image().reference() }
+            doLast {
+                println("REQUIRED MANIFEST " + image.get())
+            }
+        }
+        """;
+
+    static final String PRINT_REQUIRED_MANIFEST_GROOVY = """
+
+        tasks.register('printRequiredManifest') {
+            def image = databaseTestImages.images['shop'].requiredManifest.map { it.image().reference() }
+            doLast {
+                println('REQUIRED MANIFEST ' + image.get())
+            }
+        }
+        """;
+
+    static final String PRINTED_REQUIRED_MANIFEST = "REQUIRED MANIFEST registry.example.com/team/shop-mysql:202612181000-3f9a0c41b2de";
+
+    static final String NO_MANIFEST = "The manifest of image shop does not exist yet; run buildShopTestImage (or buildTestImages) and commit the working directory.";
+
     /** The line the plugin logs at info level when it reads a manifest with Gson, which the plugin brings onto the build script class path. */
     static final String READ_WITH_GSON = "with the JSON library gson";
 
@@ -302,6 +327,51 @@ class PluginConfigurationTest
         assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput()).contains(PRINTED_MANIFEST);
         assertThat(build.build("printManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
             .contains("Reusing configuration cache.", PRINTED_MANIFEST);
+    }
+
+    @Test
+    void theKotlinDslRequiredManifestNamesTheBuildTaskUntilTheFirstBuild()
+    {
+        ConsumerBuild build = files(new ConsumerBuild(dir).settings().buildScript("", KOTLIN_DSL + PRINT_REQUIRED_MANIFEST_KOTLIN));
+
+        assertThat(build.buildAndFail("printRequiredManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains(NO_MANIFEST + " Expected: " + dir.resolve(MANIFEST_FILE));
+
+        // The task reads the file when it runs, so the entry stored by the failed run stays valid.
+        build.write(MANIFEST_FILE, MANIFEST);
+        assertThat(build.build("printRequiredManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("Reusing configuration cache.", PRINTED_REQUIRED_MANIFEST);
+
+        build.write(MANIFEST_FILE, MANIFEST.replace("202612181000-3f9a0c41b2de", "202612191000-0123456789ab"));
+        assertThat(build.build("printRequiredManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains(PRINTED_REQUIRED_MANIFEST.replace("202612181000-3f9a0c41b2de", "202612191000-0123456789ab"));
+    }
+
+    @Test
+    void theGroovyDslRequiredManifestNamesTheBuildTaskUntilTheFirstBuild()
+    {
+        ConsumerBuild build = new ConsumerBuild(dir).settings();
+        build.write("build.gradle", """
+            plugins {
+                id 'org.framefork.database-test-image' version '%s'
+            }
+
+            repositories {
+                maven { url = uri('%s') }
+                mavenCentral()
+            }
+
+            %s
+            %s
+            """.formatted(ConsumerBuild.PLUGIN_VERSION, Path.of(ConsumerBuild.REPOSITORY).toUri(), GROOVY_DSL, PRINT_REQUIRED_MANIFEST_GROOVY));
+        files(build);
+
+        assertThat(build.buildAndFail("printRequiredManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains(NO_MANIFEST + " Expected: " + dir.resolve(MANIFEST_FILE));
+
+        build.write(MANIFEST_FILE, MANIFEST);
+        assertThat(build.build("printRequiredManifest", ConsumerBuild.CONFIGURATION_CACHE[0], ConsumerBuild.CONFIGURATION_CACHE[1]).getOutput())
+            .contains("Reusing configuration cache.", PRINTED_REQUIRED_MANIFEST);
     }
 
     @Test
