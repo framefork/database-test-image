@@ -191,6 +191,8 @@ All build and archive tasks of one Gradle build run one after another, even with
 
 In the same project, every other task runs after the build and archive tasks, so compilers, Javadoc and linters see the new tag and the moved migrations. Delete tasks are the exception, so `gradle clean buildShopTestImage` still cleans first. A task that a build or archive task depends on would make a cycle, which Gradle reports. A task of another project that reads the reference file or the migrations is not ordered; run the image build on its own.
 
+A build script reads the committed manifest of an image as a provider, `databaseTestImages.images["shop"].manifest`; see [The manifest](#the-manifest). Another project, such as a code generator module that starts the image, has no `databaseTestImages` block: add `org.framefork:database-test-image-manifest` and Gson or Jackson to its build logic and read the committed file through `providers.fileContents(...)` and `DatabaseTestImageManifest.parse(...)`. That read is not ordered after the image build either.
+
 ## Configuration
 
 ### Connections
@@ -418,6 +420,45 @@ The example keeps both `dataTables` and `historyTables`. If your tests write to 
 - `locate` looks for the manifest under the relative path in the current directory and then in each of its parents, so the same line works when the tests run in the module's directory, as under Gradle, and in the repository's root. `load(Path)` takes the manifest or its directory.
 - The reader refuses a format version it does not know, a manifest that lacks a field, and text that is no valid JSON, with a `ManifestException` that names the file and, where it can, the field. It ignores fields it does not know.
 - It binds the manifest with the first JSON library it finds on the class path: Jackson 2 (2.12 or newer), Jackson 3, or Gson (2.11 or newer). Where there is none, the exception names the artifacts to add.
+
+In the build script of the project that has the image, the plugin gives the committed manifest as a provider, read with the Gson that the plugin brings onto the build script class path. The next build sees a changed file, with the configuration cache too. The provider is absent until the first build writes the file, and `get()` then fails with Gradle's generic "no value" error, so use `orNull` or `orElse` where the file may not exist yet:
+
+```kotlin
+tasks.register("pullShopTestImage") {
+    val image = databaseTestImages.images["shop"].manifest.map { it.image().reference() }
+    doLast {
+        val reference = image.orNull ?: throw GradleException("Build the shop test image first")
+        println("docker pull " + reference)
+    }
+}
+```
+
+Read the provider into a `val` inside `register { }`, as here. A `doLast` or `map` lambda that captures a `val` declared at the top level of the script holds a reference to the script itself, and the configuration cache then fails with "cannot serialize Gradle script object references".
+
+In the build logic of another project, such as a convention plugin in `buildSrc`, add the library and a JSON library to that build's dependencies:
+
+```kotlin
+dependencies {
+    implementation("org.framefork:database-test-image-manifest:<version>")
+    implementation("com.google.code.gson:gson:<version>")
+}
+```
+
+Then read the committed file through `providers.fileContents(...)` and pass its text to `DatabaseTestImageManifest.parse(...)`, so that the configuration cache tracks the file in every setup and a rebuilt image is seen by the next build:
+
+```kotlin
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest
+
+tasks.register("printShopTestImage") {
+    val manifestFile = layout.settingsDirectory.file("shop/src/test/docker/shop/" + DatabaseTestImageManifest.FILE_NAME)
+    val image = providers.fileContents(manifestFile).asText.map { DatabaseTestImageManifest.parse(it).image().reference() }
+    doLast {
+        println(image.get())
+    }
+}
+```
+
+`DatabaseTestImageManifest.load(Path)` is for tests and plain Java code.
 
 ## Registries and pushing
 

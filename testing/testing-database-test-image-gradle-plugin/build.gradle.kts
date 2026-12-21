@@ -45,12 +45,17 @@ tasks.test {
     val pluginVersion = project.version.toString()
     // The running Gradle, which the exit code tests start as a process.
     val gradleHome = gradle.gradleHomeDir!!.absolutePath
+    val junitVersion = libs.versions.junit.jupiter.get()
+    val jacksonVersion = libs.versions.jackson2.get()
     jvmArgumentProviders.add(CommandLineArgumentProvider {
         listOf(
             "-Dtestkit.repository=$repository",
             "-Dtestkit.dir=$testKitDir",
             "-Dtestkit.pluginVersion=$pluginVersion",
             "-Dtestkit.gradleHome=$gradleHome",
+            // For the consumer tests that read the manifest with the library.
+            "-Dtestkit.junitVersion=$junitVersion",
+            "-Dtestkit.jacksonVersion=$jacksonVersion",
         )
     })
     // Each build under test runs in a TestKit daemon of its own, and several start a database container.

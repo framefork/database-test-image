@@ -66,10 +66,54 @@ class PostgresConsumerTest
         source.close();
     }
 
+    /**
+     * The consumer's own tests read the manifest with the library, as a service's tests do: through {@code locate}, with Jackson as the only JSON library of
+     * the test class path.
+     */
+    private static final String CONSUMER_TEST_DEPENDENCIES = """
+
+        dependencies {
+            testImplementation("org.framefork:database-test-image-manifest:%s")
+            testImplementation("org.junit.jupiter:junit-jupiter:%s")
+            testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+            testRuntimeOnly("com.fasterxml.jackson.core:jackson-databind:%s")
+        }
+
+        tasks.test {
+            useJUnitPlatform()
+        }
+        """.formatted(ConsumerBuild.PLUGIN_VERSION, System.getProperty("testkit.junitVersion"), System.getProperty("testkit.jacksonVersion"));
+
+    private static final String CONSUMER_TEST = """
+        package com.example;
+
+        import static org.junit.jupiter.api.Assertions.assertEquals;
+
+        import java.nio.file.Files;
+        import java.nio.file.Path;
+        import java.util.List;
+        import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
+        import org.framefork.database.test.image.manifest.Engine;
+        import org.junit.jupiter.api.Test;
+
+        class ManifestTest
+        {
+            @Test
+            void theManifestNamesTheImage() throws Exception
+            {
+                DatabaseTestImageManifest manifest = DatabaseTestImageManifest.locate("src/test/docker/billing");
+                assertEquals(Engine.POSTGRES, manifest.engine());
+                assertEquals(List.of("currencies"), manifest.database("billing").dataTables());
+                assertEquals(List.of("flyway_schema_history"), manifest.database("billing").historyTables());
+                Files.writeString(Path.of("build/manifest-read.txt"), manifest.image().reference());
+            }
+        }
+        """;
+
     @Test
     void aBuildWithoutPushLoadsTheImageAndValidatePassesAfterIt() throws Exception
     {
-        ConsumerBuild build = new ConsumerBuild(dir).settings().buildScript("", """
+        ConsumerBuild build = new ConsumerBuild(dir).settings().buildScript("java", """
             databaseTestImages {
                 connections {
                     postgres("billingProduction") {
@@ -104,8 +148,9 @@ class PostgresConsumerTest
                     }
                 }
             }
-            """.formatted(REPOSITORY))
+            """.formatted(REPOSITORY) + CONSUMER_TEST_DEPENDENCIES)
             .write("compose.yaml", "services:\n  db:\n    image: " + REPOSITORY + ":old\n")
+            .write("src/test/java/com/example/ManifestTest.java", CONSUMER_TEST)
             .environment("BILLING_DB_URL", source.getJdbcUrl())
             .environment("BILLING_DB_PASSWORD", READER_PASSWORD);
         try {
@@ -119,7 +164,10 @@ class PostgresConsumerTest
             assertThat(Docker.run("image", "inspect", "--format", "{{.Id}}", image).exitCode()).isZero();
             assertThat(build.read("src/test/docker/billing/init.d/20-data.sql")).contains("'CZK'", "V202401010000__invoices.sql");
 
-            assertThat(build.build("check").task(":validateBillingTestImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+            BuildResult check = build.build("check");
+            assertThat(check.task(":validateBillingTestImage").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+            assertThat(check.task(":test").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+            assertThat(build.read("build/manifest-read.txt")).isEqualTo(image);
         } finally {
             Docker.removeImages(REPOSITORY);
         }
