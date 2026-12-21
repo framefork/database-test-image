@@ -70,7 +70,7 @@ class PostgresConsumerTest
      * The consumer's own tests read the manifest with the library, as a service's tests do: through {@code locate}, with Jackson as the only JSON library of
      * the test class path.
      */
-    private static final String CONSUMER_TEST_DEPENDENCIES = """
+    static final String CONSUMER_TEST_DEPENDENCIES = """
 
         dependencies {
             testImplementation("org.framefork:database-test-image-manifest:%s")

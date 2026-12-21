@@ -5,7 +5,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.framefork.database.test.image.TestImagesConfiguration;
+import org.framefork.database.test.image.gradle.internal.ManifestSystemProperty;
 import org.framefork.database.test.image.gradle.internal.TestImageLock;
+import org.framefork.database.test.image.manifest.DatabaseTestImageManifest;
 import org.gradle.api.GradleException;
 import org.gradle.api.NamedDomainObjectProvider;
 import org.gradle.api.Plugin;
@@ -31,11 +33,13 @@ import org.gradle.api.services.BuildServiceSpec;
 import org.gradle.api.tasks.Delete;
 import org.gradle.api.tasks.TaskCollection;
 import org.gradle.api.tasks.TaskProvider;
+import org.gradle.api.tasks.testing.Test;
 import org.gradle.language.base.plugins.LifecycleBasePlugin;
 
 /**
  * The {@code org.framefork.database-test-image} plugin: the {@code databaseTestImages { }} extension, three tasks per image, the aggregates
- * {@value #BUILD_ALL_TASK} and {@value #VALIDATE_ALL_TASK}, and the configurations of the worker class paths.
+ * {@value #BUILD_ALL_TASK} and {@value #VALIDATE_ALL_TASK}, the configurations of the worker class paths, and on every {@code Test} task of the project the
+ * system property {@code database-test-image.manifest.<image>} of each image.
  *
  * <p>The plugin jar holds no driver. The tasks run the module in an isolated class loader of {@value #BUILD_CLASSPATH}, which holds the module, both JDBC
  * drivers and, when a connection uses Cloud SQL, its connector, or of {@value #VALIDATE_CLASSPATH}, which holds the module only, so {@code check} downloads
@@ -141,6 +145,11 @@ public abstract class DatabaseTestImagePlugin implements Plugin<Project>
                 task.getLock().set(lock);
                 task.usesService(lock);
             });
+
+            ManifestSystemProperty manifestProperty = objects.newInstance(ManifestSystemProperty.class);
+            manifestProperty.getImageName().set(name);
+            manifestProperty.getManifest().set(image.getWorkingDirectory().file(DatabaseTestImageManifest.FILE_NAME));
+            project.getTasks().withType(Test.class).configureEach(test -> test.getJvmArgumentProviders().add(manifestProperty));
         });
 
         orderReaders(project);
