@@ -312,6 +312,16 @@ class DatabaseTestImagesValidateTest
     }
 
     @Test
+    void aReformattedManifestIsStillTheSameManifest() throws IOException
+    {
+        Path manifest = temp.resolve("image/database-test-image.json");
+        writeBuild(configuration(image()), new GeneratedScripts("SELECT 1;\n", null, null), "old");
+        Files.writeString(manifest, Files.readString(manifest).replaceAll("\\s+", ""));
+
+        assertThat(DatabaseTestImages.validate(configuration(image()), "shop", log)).isEmpty();
+    }
+
+    @Test
     void everyProblemIsOneLineAndAllComeInOneRun() throws IOException
     {
         Path otherReference = Files.writeString(temp.resolve("compose.yaml"), "image: shop:old\nimage: shop:older\n");
