@@ -267,7 +267,7 @@ A data table copies production rows into the image: reference data such as curre
 
 A data table must be selected by the includes. Rows are held in memory during the build, so keep data tables small.
 
-**Do not copy personal data.** The rows end up in an image that every developer and CI job pulls, and in the committed working directory. Choose tables and `where` conditions that hold no data about people.
+**Do not copy personal data.** The rows end up in an image that every developer and CI job pulls. On the machine that builds it, they are also in `init.d/` of the working directory, which the directory's own `.gitignore` keeps out of git. Choose tables and `where` conditions that hold no data about people.
 
 ### Migration histories
 
