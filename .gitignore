@@ -4,6 +4,5 @@
 build/
 *.jar
 !gradle/wrapper/gradle-wrapper.jar
-JRELEASER_VERSION
 .worktrees/
 .claude/
