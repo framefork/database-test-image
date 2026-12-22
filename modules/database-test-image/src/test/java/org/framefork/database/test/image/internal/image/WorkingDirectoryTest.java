@@ -2,6 +2,7 @@ package org.framefork.database.test.image.internal.image;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assumptions.assumeThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -61,6 +62,52 @@ class WorkingDirectoryTest
 
         assertThat(files(directory)).containsExactly(".database-test-image", ".gitignore", "Dockerfile", "init.d/10-schema.sql", "mysql-client.cnf");
         assertThat(temp).exists();
+    }
+
+    @Test
+    void aClearThatStopsAfterAnyDeletionKeepsTheGitignoreNextToTheRowsAndTheNextBuildRecovers() throws IOException
+    {
+        ImageSpec spec = spec(Engine.MYSQL, BakeMode.DATA_DIR, "mysql:8.4.10", null, List.of(), List.of());
+        GeneratedScripts scripts = new GeneratedScripts("-- schema", "-- data", null);
+        // The order in which a file system lists the files is not specified; this one is the worst.
+        List<String> listed = List.of(".gitignore", ".database-test-image", "Dockerfile", "bake.sh", "init.d", "mysql-client.cnf", "seed-entrypoint.sh");
+
+        for (int deletions = 0; deletions <= listed.size(); deletions++) {
+            Path directory = temp.resolve("image-" + deletions);
+            WorkingDirectory.write(directory, spec, scripts);
+            List<String> written = files(directory);
+            List<Path> order = WorkingDirectory.deletionOrder(listed.stream().map(directory::resolve).toList());
+            assertThat(order).hasSize(listed.size());
+            for (Path child : order.subList(0, deletions)) {
+                WorkingDirectory.deleteRecursively(child);
+            }
+
+            if (Files.exists(directory.resolve("init.d"))) {
+                assertThat(directory.resolve(".gitignore")).as("the .gitignore next to init.d after %d deletions", deletions).exists();
+            }
+            WorkingDirectory.write(directory, spec, scripts);
+            assertThat(files(directory)).isEqualTo(written);
+        }
+    }
+
+    @Test
+    void aBuildThatCannotDeleteTheRowsKeepsTheGitignoreAndTheNextBuildRecovers() throws IOException
+    {
+        ImageSpec spec = spec(Engine.MYSQL, BakeMode.DATA_DIR, "mysql:8.4.10", null, List.of(), List.of());
+        GeneratedScripts scripts = new GeneratedScripts("-- schema", "-- data", null);
+        Path directory = temp.resolve("image");
+        WorkingDirectory.write(directory, spec, scripts);
+        List<String> written = files(directory);
+        Path init = directory.resolve("init.d");
+        Files.setPosixFilePermissions(init, PosixFilePermissions.fromString("r-xr-xr-x"));
+        assumeThat(Files.isWritable(init)).as("root deletes from a read-only directory too").isFalse();
+
+        assertThatThrownBy(() -> WorkingDirectory.write(directory, spec, scripts)).isInstanceOf(ImageException.class).hasMessageStartingWith("Cannot write the working directory");
+        assertThat(files(directory)).contains(".database-test-image", ".gitignore", "init.d/20-data.sql");
+
+        Files.setPosixFilePermissions(init, PosixFilePermissions.fromString("rwxr-xr-x"));
+        WorkingDirectory.write(directory, spec, scripts);
+        assertThat(files(directory)).isEqualTo(written);
     }
 
     @Test

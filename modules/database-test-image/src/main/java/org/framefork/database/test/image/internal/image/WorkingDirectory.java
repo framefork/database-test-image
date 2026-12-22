@@ -14,6 +14,7 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -339,13 +340,28 @@ public final class WorkingDirectory
             throw new ImageException("The working directory " + directory + " holds files, but no " + MARKER + " file of an earlier build. Every build deletes the"
                 + " working directory, so point it at an empty or new directory");
         }
-        for (Path child : children) {
+        for (Path child : deletionOrder(children)) {
             deleteRecursively(child);
         }
     }
 
+    /**
+     * The order in which a clear deletes the files, whatever order the file system lists them in. A clear can stop halfway, so {@code init.d} goes first and
+     * the {@code .gitignore} that keeps it out of git last. The marker goes right before that: the next build takes over a directory that has the marker, or
+     * nothing but a {@code .gitignore}.
+     */
+    static List<Path> deletionOrder(List<Path> children)
+    {
+        return children.stream().sorted(Comparator.comparingInt(child -> switch (child.getFileName().toString()) {
+            case INIT_DIRECTORY -> 0;
+            case MARKER -> 2;
+            case ".gitignore" -> 3;
+            default -> 1;
+        })).toList();
+    }
+
     /** Deletes the file or the directory with its content; a symbolic link is deleted, never followed. */
-    private static void deleteRecursively(Path path) throws IOException
+    static void deleteRecursively(Path path) throws IOException
     {
         if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) {
             Files.delete(path);
