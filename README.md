@@ -43,6 +43,10 @@ plugins {
     id("org.framefork.database-test-image") version "<version>"
 }
 
+repositories {
+    mavenCentral() // the plugin's tasks resolve the library and the JDBC drivers from the project's repositories
+}
+
 databaseTestImages {
     connections {
         mysql("shopProduction") {
