@@ -9,6 +9,4 @@ permissions:
 
 jobs:
   submit:
-    # A private repository has no dependency graph to submit to; the job runs once the repository is public.
-    if: ${{ !github.event.repository.private }}
-    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-dependency-submission.yml@v0.11.0
+    uses: framefork/framefork-gradle-plugins/.github/workflows/shared-dependency-submission.yml@v0.12.0
