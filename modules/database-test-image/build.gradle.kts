@@ -28,6 +28,11 @@ sourceSets.main {
 project.description = "Build a container image of a MySQL or PostgreSQL database that holds the production schema, its migration history and selected reference rows, for tests"
 
 publishing {
+    publications.withType<MavenPublication>().configureEach {
+        pom {
+            inceptionYear = "2026"
+        }
+    }
     repositories {
         // The hermetic repository the TestKit suite resolves the plugin's worker class path from (testing/testing-database-test-image-gradle-plugin).
         maven {
