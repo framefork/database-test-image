@@ -493,7 +493,7 @@ If the builder breaks, remove it with `docker buildx rm framefork-database-test-
 - A checkout that turns the line endings of `before` or `after` files into CRLF changes the content hash, so the tag changes.
 - Credential helpers are looked up without `.exe`, so Windows is not supported.
 - Not covered by any test: a real Cloud SQL instance, a real private registry, Docker Desktop, and an arm64 host. Starting an arm64 image on an amd64 host was not tested either.
-- The plugin is tested on Gradle 9.6.1, with a smoke test on 9.0.0; MySQL 8.4 and 9.7; PostgreSQL 17 and 18.
+- The plugin is tested on Gradle 9.9.4, with a smoke test on 9.0.0; MySQL 8.4 and 9.7; PostgreSQL 17 and 18.
 
 ## Building from source
 
